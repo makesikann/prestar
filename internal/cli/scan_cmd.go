@@ -1,0 +1,64 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/makesikann/prestar/internal/digest"
+	"github.com/makesikann/prestar/internal/github"
+	"github.com/makesikann/prestar/internal/llm"
+	"github.com/makesikann/prestar/internal/scanner"
+	"github.com/spf13/cobra"
+)
+
+func newScanCmd() *cobra.Command {
+	var noLLM bool
+
+	cmd := &cobra.Command{
+		Use:   "scan [radar]",
+		Short: "Aktif radarları (veya belirtilen radarı) tarar ve yeni adayları puanlar",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, _, st, err := loadRuntime()
+			if err != nil {
+				return err
+			}
+			defer func() { _ = st.Close() }()
+
+			radarName := ""
+			if len(args) == 1 {
+				radarName = args[0]
+			}
+
+			ghClient := github.NewClient(cfg.EffectiveGitHubToken())
+			scorer, err := llm.NewScorer(cfg, noLLM)
+			if err != nil {
+				return err
+			}
+
+			rep, err := scanner.Run(context.Background(), cfg, st, ghClient, scorer, scanner.ScanOptions{
+				RadarName: radarName,
+				NoLLM:     noLLM,
+				OnProgress: func(msg string) {
+					fmt.Println(msg)
+				},
+			})
+			if err != nil {
+				return err
+			}
+
+			for _, rr := range rep.Radars {
+				fmt.Printf("\n[%s] Çekilen: %d | Geçen: %d | Güncellenen: %d | Puanlanan: %d | Nitelikli: %d | Çöp: %d | Hata: %d (API Kalan: %d)\n",
+					rr.RadarName, rr.Fetched, rr.Filter.Passed, rr.UpdatedKnown, rr.NewlyScored, rr.Qualified, rr.NoiseCount, rr.ScoreErrors, rr.RateLimit.Remaining)
+			}
+			fmt.Printf("\nTarama %s içinde tamamlandı.\n\n", rep.Duration.Round(10000000))
+			if len(rep.NewQualified) > 0 {
+				fmt.Print(digest.RenderTerminalList(rep.NewQualified))
+			}
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&noLLM, "no-llm", false, "LLM puanlaması olmadan sadece katı GitHub filtreleriyle tara")
+	return cmd
+}

@@ -1,0 +1,11 @@
+# Binaries
+/prestar
+/prestar.exe
+
+# Local SQLite databases
+*.db
+*.db-wal
+*.db-shm
+
+# Test artifacts
+coverage.out

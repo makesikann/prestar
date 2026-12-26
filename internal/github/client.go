@@ -1,0 +1,399 @@
+package github
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/makesikann/prestar/internal/config"
+)
+
+const defaultEndpoint = "https://api.github.com/graphql"
+
+const searchGraphQLQuery = `
+query SearchRadars($query: String!, $first: Int!) {
+  rateLimit {
+    cost
+    remaining
+    resetAt
+  }
+  search(query: $query, type: REPOSITORY, first: $first) {
+    repositoryCount
+    nodes {
+      ... on Repository {
+        databaseId
+        nameWithOwner
+        url
+        description
+        isFork
+        isArchived
+        stargazerCount
+        forkCount
+        createdAt
+        pushedAt
+        primaryLanguage {
+          name
+        }
+        licenseInfo {
+          spdxId
+          name
+        }
+        repositoryTopics(first: 8) {
+          nodes {
+            topic {
+              name
+            }
+          }
+        }
+        openIssues: issues(states: OPEN) {
+          totalCount
+        }
+        goodFirstIssues: issues(labels: ["good first issue"], states: OPEN) {
+          totalCount
+        }
+        helpWantedIssues: issues(labels: ["help wanted"], states: OPEN) {
+          totalCount
+        }
+        releases(first: 1) {
+          totalCount
+        }
+        tags: refs(refPrefix: "refs/tags/", first: 1) {
+          totalCount
+        }
+        workflows: object(expression: "HEAD:.github/workflows") {
+          ... on Tree {
+            entries {
+              name
+            }
+          }
+        }
+        readmeMD: object(expression: "HEAD:README.md") {
+          ... on Blob {
+            text
+            isBinary
+          }
+        }
+        readmeLower: object(expression: "HEAD:readme.md") {
+          ... on Blob {
+            text
+            isBinary
+          }
+        }
+        readmeRST: object(expression: "HEAD:README.rst") {
+          ... on Blob {
+            text
+            isBinary
+          }
+        }
+      }
+    }
+  }
+}
+`
+
+// CandidateRepo holds all metadata and signals fetched in one GraphQL batch.
+type CandidateRepo struct {
+	GitHubID         int64
+	FullName         string
+	URL              string
+	Description      string
+	IsFork           bool
+	IsArchived       bool
+	Stars            int
+	Forks            int
+	CreatedAt        time.Time
+	PushedAt         time.Time
+	Language         string
+	LicenseSPDX      string
+	Topics           []string
+	OpenIssues       int
+	GoodFirstIssues  int
+	HelpWantedIssues int
+	HasCI            bool
+	HasRelease       bool
+	Readme           string
+}
+
+// RateLimit captures GitHub GraphQL rate limit telemetry.
+type RateLimit struct {
+	Cost      int
+	Remaining int
+	ResetAt   time.Time
+}
+
+// SearchResult aggregates deduplicated repositories across query chunks.
+type SearchResult struct {
+	Repos        []CandidateRepo
+	TotalMatched int
+	RateLimit    RateLimit
+	Queries      []string
+}
+
+// Client is a lightweight net/http GitHub GraphQL client.
+type Client struct {
+	Token      string
+	Endpoint   string
+	HTTPClient *http.Client
+}
+
+// NewClient creates a GitHub GraphQL client with sensible defaults.
+func NewClient(token string) *Client {
+	return &Client{
+		Token:    strings.TrimSpace(token),
+		Endpoint: defaultEndpoint,
+		HTTPClient: &http.Client{
+			Timeout: 30 * time.Second,
+		},
+	}
+}
+
+// SearchRadar executes the GraphQL search for a radar profile and deduplicates results.
+func (c *Client) SearchRadar(ctx context.Context, radar config.RadarConfig, now time.Time) (*SearchResult, error) {
+	if strings.TrimSpace(c.Token) == "" {
+		return nil, fmt.Errorf("GitHub token bulunamadı: GITHUB_TOKEN ortam değişkenini ayarlayın veya 'prestar config set github-token <TOKEN>' çalıştırın")
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+
+	queries := BuildSearchQueries(radar, now)
+	batchSize := radar.EffectiveBatchSize()
+
+	seen := make(map[string]struct{})
+	out := &SearchResult{
+		Queries: queries,
+	}
+
+	for _, q := range queries {
+		resp, err := c.execSearch(ctx, q, batchSize)
+		if err != nil {
+			return nil, err
+		}
+		out.TotalMatched += resp.Data.Search.RepositoryCount
+		out.RateLimit = RateLimit{
+			Cost:      resp.Data.RateLimit.Cost,
+			Remaining: resp.Data.RateLimit.Remaining,
+			ResetAt:   resp.Data.RateLimit.ResetAt,
+		}
+
+		for _, node := range resp.Data.Search.Nodes {
+			if node.NameWithOwner == "" {
+				continue
+			}
+			if _, exists := seen[node.NameWithOwner]; exists {
+				continue
+			}
+			seen[node.NameWithOwner] = struct{}{}
+			out.Repos = append(out.Repos, mapNode(node))
+		}
+	}
+	return out, nil
+}
+
+func (c *Client) execSearch(ctx context.Context, query string, first int) (*graphQLResponse, error) {
+	endpoint := c.Endpoint
+	if endpoint == "" {
+		endpoint = defaultEndpoint
+	}
+	httpClient := c.HTTPClient
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 30 * time.Second}
+	}
+
+	payload := map[string]any{
+		"query": searchGraphQLQuery,
+		"variables": map[string]any{
+			"query": query,
+			"first": first,
+		},
+	}
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("marshal graphql request: %w", err)
+	}
+
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(time.Duration(attempt) * 750 * time.Millisecond):
+			}
+		}
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+		if err != nil {
+			return nil, fmt.Errorf("create graphql request: %w", err)
+		}
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("User-Agent", "prestar-cli")
+
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			lastErr = fmt.Errorf("github graphql request failed: %w", err)
+			continue
+		}
+
+		raw, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if readErr != nil {
+			lastErr = fmt.Errorf("read github response: %w", readErr)
+			continue
+		}
+
+		if resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout {
+			lastErr = fmt.Errorf("github graphql temporary HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("github graphql HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		}
+
+		var parsed graphQLResponse
+		if err := json.Unmarshal(raw, &parsed); err != nil {
+			return nil, fmt.Errorf("decode github graphql response: %w", err)
+		}
+		if len(parsed.Errors) > 0 {
+			msgs := make([]string, 0, len(parsed.Errors))
+			for _, e := range parsed.Errors {
+				msgs = append(msgs, e.Message)
+			}
+			return nil, fmt.Errorf("github graphql error: %s", strings.Join(msgs, "; "))
+		}
+		return &parsed, nil
+	}
+	return nil, lastErr
+}
+
+func mapNode(n repoNode) CandidateRepo {
+	var lang string
+	if n.PrimaryLanguage != nil {
+		lang = n.PrimaryLanguage.Name
+	}
+	var spdx string
+	if n.LicenseInfo != nil {
+		spdx = strings.TrimSpace(n.LicenseInfo.SpdxID)
+	}
+	topics := make([]string, 0, len(n.RepositoryTopics.Nodes))
+	for _, tn := range n.RepositoryTopics.Nodes {
+		if tn.Topic.Name != "" {
+			topics = append(topics, tn.Topic.Name)
+		}
+	}
+
+	hasCI := n.Workflows != nil && len(n.Workflows.Entries) > 0
+	hasRelease := n.Releases.TotalCount > 0 || n.Tags.TotalCount > 0
+
+	readme := firstTextBlob(n.ReadmeMD, n.ReadmeLower, n.ReadmeRST)
+
+	return CandidateRepo{
+		GitHubID:         n.DatabaseID,
+		FullName:         n.NameWithOwner,
+		URL:              n.URL,
+		Description:      strings.TrimSpace(n.Description),
+		IsFork:           n.IsFork,
+		IsArchived:       n.IsArchived,
+		Stars:            n.StargazerCount,
+		Forks:            n.ForkCount,
+		CreatedAt:        n.CreatedAt.UTC(),
+		PushedAt:         n.PushedAt.UTC(),
+		Language:         lang,
+		LicenseSPDX:      spdx,
+		Topics:           topics,
+		OpenIssues:       n.OpenIssues.TotalCount,
+		GoodFirstIssues:  n.GoodFirstIssues.TotalCount,
+		HelpWantedIssues: n.HelpWantedIssues.TotalCount,
+		HasCI:            hasCI,
+		HasRelease:       hasRelease,
+		Readme:           readme,
+	}
+}
+
+func firstTextBlob(blobs ...*blobNode) string {
+	for _, b := range blobs {
+		if b != nil && !b.IsBinary && strings.TrimSpace(b.Text) != "" {
+			return b.Text
+		}
+	}
+	return ""
+}
+
+type graphQLResponse struct {
+	Data struct {
+		RateLimit struct {
+			Cost      int       `json:"cost"`
+			Remaining int       `json:"remaining"`
+			ResetAt   time.Time `json:"resetAt"`
+		} `json:"rateLimit"`
+		Search struct {
+			RepositoryCount int        `json:"repositoryCount"`
+			Nodes           []repoNode `json:"nodes"`
+		} `json:"search"`
+	} `json:"data"`
+	Errors []struct {
+		Message string `json:"message"`
+	} `json:"errors"`
+}
+
+type repoNode struct {
+	DatabaseID      int64     `json:"databaseId"`
+	NameWithOwner   string    `json:"nameWithOwner"`
+	URL             string    `json:"url"`
+	Description     string    `json:"description"`
+	IsFork          bool      `json:"isFork"`
+	IsArchived      bool      `json:"isArchived"`
+	StargazerCount  int       `json:"stargazerCount"`
+	ForkCount       int       `json:"forkCount"`
+	CreatedAt       time.Time `json:"createdAt"`
+	PushedAt        time.Time `json:"pushedAt"`
+	PrimaryLanguage *struct {
+		Name string `json:"name"`
+	} `json:"primaryLanguage"`
+	LicenseInfo *struct {
+		SpdxID string `json:"spdxId"`
+		Name   string `json:"name"`
+	} `json:"licenseInfo"`
+	RepositoryTopics struct {
+		Nodes []struct {
+			Topic struct {
+				Name string `json:"name"`
+			} `json:"topic"`
+		} `json:"nodes"`
+	} `json:"repositoryTopics"`
+	OpenIssues struct {
+		TotalCount int `json:"totalCount"`
+	} `json:"openIssues"`
+	GoodFirstIssues struct {
+		TotalCount int `json:"totalCount"`
+	} `json:"goodFirstIssues"`
+	HelpWantedIssues struct {
+		TotalCount int `json:"totalCount"`
+	} `json:"helpWantedIssues"`
+	Releases struct {
+		TotalCount int `json:"totalCount"`
+	} `json:"releases"`
+	Tags struct {
+		TotalCount int `json:"totalCount"`
+	} `json:"tags"`
+	Workflows *struct {
+		Entries []struct {
+			Name string `json:"name"`
+		} `json:"entries"`
+	} `json:"workflows"`
+	ReadmeMD    *blobNode `json:"readmeMD"`
+	ReadmeLower *blobNode `json:"readmeLower"`
+	ReadmeRST   *blobNode `json:"readmeRST"`
+}
+
+type blobNode struct {
+	Text     string `json:"text"`
+	IsBinary bool   `json:"isBinary"`
+}

@@ -1,0 +1,223 @@
+package store
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func openTestStore(t *testing.T) *Store {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "prestar.db")
+	st, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open(%q): %v", dbPath, err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st
+}
+
+func TestSaveIsScoredAndUpdateSeenPreservesTriageAndLLM(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+
+	now := time.Now().UTC().Truncate(time.Second)
+	scoredAt := now
+	repo := &Repo{
+		FullName:         "makesikann/example-cli",
+		GitHubID:         12345,
+		URL:              "https://github.com/makesikann/example-cli",
+		Description:      "Fast Go CLI",
+		Language:         "Go",
+		LicenseSPDX:      "MIT",
+		HasCI:            true,
+		HasRelease:       true,
+		Stars:            42,
+		Forks:            3,
+		OpenIssues:       5,
+		GoodFirstIssues:  2,
+		HelpWantedIssues: 1,
+		Topics:           []string{"cli", "go"},
+		RepoCreatedAt:    now.Add(-72 * time.Hour),
+		RepoPushedAt:     now.Add(-2 * time.Hour),
+		RadarName:        "early-ai-cli",
+		LLMScore:         9,
+		LLMCategory:      "CLI",
+		LLMSummary:       "Harika bir Go CLI aracı.",
+		LLMWhyNotable:    "Sıfır bağımlılıkla çalışıyor.",
+		LLMTags:          []string{"go", "cli"},
+		IsNoise:          false,
+		Status:           StatusNew,
+		VelocityPerDay:   14.0,
+		VelocitySource:   VelocitySourceAge,
+		FirstSeenAt:      now,
+		LastSeenAt:       now,
+		ScoredAt:         &scoredAt,
+	}
+
+	if err := st.SaveNewRepo(ctx, repo); err != nil {
+		t.Fatalf("SaveNewRepo: %v", err)
+	}
+
+	scored, got, err := st.IsScored(ctx, repo.FullName)
+	if err != nil || !scored || got == nil {
+		t.Fatalf("IsScored failed: scored=%v err=%v", scored, err)
+	}
+	if got.LLMScore != 9 || got.Status != StatusNew {
+		t.Fatalf("unexpected stored repo: %+v", got)
+	}
+
+	// Bookmark the repo.
+	if err := st.UpdateStatus(ctx, repo.FullName, StatusBookmarked); err != nil {
+		t.Fatalf("UpdateStatus: %v", err)
+	}
+
+	// UpdateSeenRepo within 5 minutes with same stars -> should NOT add duplicate snapshot.
+	if err := st.UpdateSeenRepo(ctx, RepoSeenUpdate{
+		FullName:       repo.FullName,
+		URL:            repo.URL,
+		Description:    "Fast Go CLI v2",
+		Language:       "Go",
+		LicenseSPDX:    "MIT",
+		HasCI:          true,
+		HasRelease:     true,
+		Stars:          42,
+		Forks:          4,
+		RepoPushedAt:   now,
+		VelocityPerDay: 14.0,
+		VelocitySource: VelocitySourceAge,
+		SeenAt:         now.Add(5 * time.Minute),
+	}); err != nil {
+		t.Fatalf("UpdateSeenRepo same stars: %v", err)
+	}
+	snaps, err := st.GetSnapshots(ctx, repo.FullName)
+	if err != nil || len(snaps) != 1 {
+		t.Fatalf("expected 1 snapshot after dedup, got %d (err=%v)", len(snaps), err)
+	}
+
+	// UpdateSeenRepo later with new stars -> adds snapshot, preserves bookmarked & LLM fields.
+	if err := st.UpdateSeenRepo(ctx, RepoSeenUpdate{
+		FullName:       repo.FullName,
+		URL:            repo.URL,
+		Description:    "Fast Go CLI v2",
+		Language:       "Go",
+		LicenseSPDX:    "MIT",
+		HasCI:          true,
+		HasRelease:     true,
+		Stars:          70,
+		Forks:          5,
+		RepoPushedAt:   now.Add(6 * time.Hour),
+		VelocityPerDay: 28.0,
+		VelocitySource: VelocitySourceSnapshot,
+		SeenAt:         now.Add(6 * time.Hour),
+	}); err != nil {
+		t.Fatalf("UpdateSeenRepo new stars: %v", err)
+	}
+
+	snaps, err = st.GetSnapshots(ctx, repo.FullName)
+	if err != nil || len(snaps) != 2 {
+		t.Fatalf("expected 2 snapshots, got %d (err=%v)", len(snaps), err)
+	}
+	after, err := st.GetRepo(ctx, repo.FullName)
+	if err != nil {
+		t.Fatalf("GetRepo: %v", err)
+	}
+	if after.Status != StatusBookmarked || after.LLMScore != 9 || after.LLMSummary != "Harika bir Go CLI aracı." {
+		t.Fatalf("triage or LLM fields were overwritten: %+v", after)
+	}
+	if after.Stars != 70 || after.VelocitySource != VelocitySourceSnapshot {
+		t.Fatalf("expected updated stars=70 and snapshot velocity, got %+v", after)
+	}
+}
+
+func TestListReposFiltersSortingAndStats(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	repos := []*Repo{
+		{
+			FullName:       "org/high-score",
+			GitHubID:       1,
+			URL:            "https://github.com/org/high-score",
+			RepoCreatedAt:  now.Add(-48 * time.Hour),
+			RepoPushedAt:   now,
+			RadarName:      "early-ai-cli",
+			LLMScore:       9,
+			Status:         StatusNew,
+			VelocityPerDay: 2.0,
+			FirstSeenAt:    now.Add(-2 * time.Hour),
+			LastSeenAt:     now,
+		},
+		{
+			FullName:       "org/rocket-vel",
+			GitHubID:       2,
+			URL:            "https://github.com/org/rocket-vel",
+			RepoCreatedAt:  now.Add(-24 * time.Hour),
+			RepoPushedAt:   now,
+			RadarName:      "early-ai-cli",
+			LLMScore:       8,
+			Status:         StatusBookmarked,
+			VelocityPerDay: 50.0,
+			FirstSeenAt:    now.Add(-1 * time.Hour),
+			LastSeenAt:     now,
+		},
+		{
+			FullName:       "org/dismissed-one",
+			GitHubID:       3,
+			URL:            "https://github.com/org/dismissed-one",
+			RepoCreatedAt:  now.Add(-24 * time.Hour),
+			RepoPushedAt:   now,
+			RadarName:      "oss-contrib",
+			LLMScore:       8,
+			Status:         StatusDismissed,
+			VelocityPerDay: 5.0,
+			FirstSeenAt:    now,
+			LastSeenAt:     now,
+		},
+		{
+			FullName:       "org/noise-one",
+			GitHubID:       4,
+			URL:            "https://github.com/org/noise-one",
+			RepoCreatedAt:  now.Add(-24 * time.Hour),
+			RepoPushedAt:   now,
+			RadarName:      "early-ai-cli",
+			LLMScore:       3,
+			IsNoise:        true,
+			Status:         StatusNew,
+			VelocityPerDay: 1.0,
+			FirstSeenAt:    now,
+			LastSeenAt:     now,
+		},
+	}
+	for _, r := range repos {
+		if err := st.SaveNewRepo(ctx, r); err != nil {
+			t.Fatalf("SaveNewRepo(%s): %v", r.FullName, err)
+		}
+	}
+
+	// Default ListRepos excludes noise and dismissed.
+	got, err := st.ListRepos(ctx, ListFilter{SortBy: SortByRank})
+	if err != nil {
+		t.Fatalf("ListRepos rank: %v", err)
+	}
+	if len(got) != 2 || got[0].FullName != "org/rocket-vel" {
+		t.Fatalf("expected org/rocket-vel first by rank, got %+v", got)
+	}
+
+	// SortByScore puts 9 ahead of 8.
+	gotScore, err := st.ListRepos(ctx, ListFilter{SortBy: SortByScore})
+	if err != nil || len(gotScore) != 2 || gotScore[0].FullName != "org/high-score" {
+		t.Fatalf("expected org/high-score first by score, got %+v, err=%v", gotScore, err)
+	}
+
+	// Stats check.
+	stats, err := st.GetStats(ctx)
+	if err != nil {
+		t.Fatalf("GetStats: %v", err)
+	}
+	if stats.Total != 4 || stats.New != 1 || stats.Bookmarked != 1 || stats.Dismissed != 1 || stats.Noise != 1 {
+		t.Fatalf("unexpected stats: %+v", stats)
+	}
+}

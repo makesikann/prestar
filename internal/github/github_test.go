@@ -1,0 +1,123 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/makesikann/prestar/internal/config"
+)
+
+func TestBuildSearchQueries(t *testing.T) {
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+
+	r := config.RadarConfig{
+		Keywords:          []string{"cli", "mcp", "ollama", "agent", "tui", "llm", "rag"},
+		Languages:         []string{"Go", "Jupyter Notebook"},
+		Stars:             "5..250",
+		PushedWithinDays:  10,
+		CreatedWithinDays: 90,
+		GoodFirstIssues:   true,
+	}
+
+	queries := BuildSearchQueries(r, now)
+	if len(queries) != 2 {
+		t.Fatalf("expected 2 chunked queries for 7 keywords, got %d: %v", len(queries), queries)
+	}
+	q1 := queries[0]
+	for _, want := range []string{
+		"fork:false", "archived:false", "stars:5..250",
+		"pushed:>=2026-12-16", "created:>=2026-09-27",
+		"good-first-issues:>0", "language:Go", `language:"Jupyter Notebook"`,
+		"(cli OR mcp OR ollama OR agent OR tui OR llm)",
+	} {
+		if !strings.Contains(q1, want) {
+			t.Fatalf("query %q missing %q", q1, want)
+		}
+	}
+	if !strings.Contains(queries[1], " rag") {
+		t.Fatalf("second chunk should contain rag, got %q", queries[1])
+	}
+
+	// Zero keywords -> sort:updated-desc
+	emptyKW := config.RadarConfig{Languages: []string{"Go"}, Stars: "10..100"}
+	qEmpty := BuildSearchQueries(emptyKW, now)
+	if len(qEmpty) != 1 || !strings.Contains(qEmpty[0], "sort:updated-desc") {
+		t.Fatalf("expected sort:updated-desc, got %v", qEmpty)
+	}
+}
+
+func TestSearchRadarParsesGraphQLResponse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer test-token" {
+			t.Fatalf("unexpected auth header: %q", got)
+		}
+		var req map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode req: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"data": {
+				"rateLimit": {"cost": 1, "remaining": 4999, "resetAt": "2026-12-26T13:00:00Z"},
+				"search": {
+					"repositoryCount": 1,
+					"nodes": [{
+						"databaseId": 999,
+						"nameWithOwner": "makesikann/prestar",
+						"url": "https://github.com/makesikann/prestar",
+						"description": "GitHub early radar",
+						"isFork": false,
+						"isArchived": false,
+						"stargazerCount": 42,
+						"forkCount": 3,
+						"createdAt": "2026-12-01T00:00:00Z",
+						"pushedAt": "2026-12-26T10:00:00Z",
+						"primaryLanguage": {"name": "Go"},
+						"licenseInfo": {"spdxId": "MIT", "name": "MIT License"},
+						"repositoryTopics": {"nodes": [{"topic": {"name": "cli"}}]},
+						"openIssues": {"totalCount": 5},
+						"goodFirstIssues": {"totalCount": 2},
+						"helpWantedIssues": {"totalCount": 1},
+						"releases": {"totalCount": 0},
+						"tags": {"totalCount": 1},
+						"workflows": {"entries": [{"name": "ci.yml"}]},
+						"readmeMD": null,
+						"readmeLower": {"text": "# prestar\nA fast Go CLI.", "isBinary": false}
+					}]
+				}
+			}
+		}`))
+	}))
+	defer srv.Close()
+
+	client := NewClient("test-token")
+	client.Endpoint = srv.URL
+
+	res, err := client.SearchRadar(context.Background(), config.RadarConfig{Keywords: []string{"cli"}, BatchSize: 50}, time.Now())
+	if err != nil {
+		t.Fatalf("SearchRadar: %v", err)
+	}
+	if len(res.Repos) != 1 {
+		t.Fatalf("expected 1 repo, got %d", len(res.Repos))
+	}
+	repo := res.Repos[0]
+	if repo.FullName != "makesikann/prestar" || !repo.HasCI || !repo.HasRelease || repo.LicenseSPDX != "MIT" {
+		t.Fatalf("unexpected mapped repo: %+v", repo)
+	}
+	if !strings.Contains(repo.Readme, "# prestar") || repo.GoodFirstIssues != 2 {
+		t.Fatalf("unexpected readme/issues: %+v", repo)
+	}
+}
+
+func TestSearchRadarMissingToken(t *testing.T) {
+	client := NewClient("")
+	_, err := client.SearchRadar(context.Background(), config.RadarConfig{}, time.Now())
+	if err == nil {
+		t.Fatalf("expected error for missing GitHub token")
+	}
+}

@@ -1,0 +1,91 @@
+package llm
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+)
+
+func TestParseScoreJSON(t *testing.T) {
+	raw := "```json\n{\"score\": 15, \"category\": \"CLI\", \"summary\": \"Özet.\", \"why_notable\": \"Hızlı.\", \"tags\": [\"a\",\"b\",\"c\",\"d\",\"e\"], \"is_noise\": false}\n```"
+	res, err := ParseScoreJSON(raw)
+	if err != nil {
+		t.Fatalf("ParseScoreJSON: %v", err)
+	}
+	if res.Score != 10 {
+		t.Fatalf("expected clamped score 10, got %d", res.Score)
+	}
+	if len(res.Tags) != 4 {
+		t.Fatalf("expected max 4 tags, got %d", len(res.Tags))
+	}
+}
+
+func TestResolveModel(t *testing.T) {
+	if got := ResolveModel("groq", "gemini-2.5-flash"); got != "llama-3.3-70b-versatile" {
+		t.Fatalf("expected groq stock default, got %q", got)
+	}
+	if got := ResolveModel("openai", "gpt-4o"); got != "gpt-4o" {
+		t.Fatalf("expected explicit model gpt-4o preserved, got %q", got)
+	}
+}
+
+func TestProvidersAndRetry(t *testing.T) {
+	var attempts int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := atomic.AddInt32(&attempts, 1)
+		if n == 1 {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte("rate limited"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"score\":8,\"category\":\"CLI\",\"summary\":\"Good\",\"why_notable\":\"Fast\",\"tags\":[\"go\"],\"is_noise\":false}"}}]}`))
+	}))
+	defer srv.Close()
+
+	oai := &OpenAICompatScorer{
+		ProviderName: "openai",
+		APIKey:       "k",
+		Model:        "gpt-4o-mini",
+		BaseURL:      srv.URL,
+		HTTPClient:   srv.Client(),
+	}
+	res, err := oai.Score(context.Background(), ScoreInput{FullName: "a/b"})
+	if err != nil {
+		t.Fatalf("OpenAICompatScorer.Score: %v", err)
+	}
+	if res.Score != 8 || atomic.LoadInt32(&attempts) != 2 {
+		t.Fatalf("unexpected score/attempts: %+v, attempts=%d", res, attempts)
+	}
+
+	// Gemini mock
+	gSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"{\"score\":9,\"category\":\"MCP\",\"summary\":\"Nice\",\"why_notable\":\"Clean\",\"tags\":[\"mcp\"],\"is_noise\":false}"}]}}]}`))
+	}))
+	defer gSrv.Close()
+	gem := &GeminiScorer{APIKey: "k", Model: "gemini-2.5-flash", BaseURL: gSrv.URL, HTTPClient: gSrv.Client()}
+	gRes, err := gem.Score(context.Background(), ScoreInput{FullName: "a/b"})
+	if err != nil || gRes.Score != 9 {
+		t.Fatalf("GeminiScorer failed: %+v, err=%v", gRes, err)
+	}
+
+	// Anthropic mock
+	aSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"content":[{"text":"{\"score\":7,\"category\":\"DevTool\",\"summary\":\"Ok\",\"why_notable\":\"Useful\",\"tags\":[],\"is_noise\":false}"}]}`))
+	}))
+	defer aSrv.Close()
+	ant := &AnthropicScorer{APIKey: "k", Model: "claude-3-5-haiku-latest", BaseURL: aSrv.URL, HTTPClient: aSrv.Client()}
+	aRes, err := ant.Score(context.Background(), ScoreInput{FullName: "a/b"})
+	if err != nil || aRes.Score != 7 {
+		t.Fatalf("AnthropicScorer failed: %+v, err=%v", aRes, err)
+	}
+}
+
+func TestScoreBatch(t *testing.T) {
+	results := ScoreBatch(context.Background(), NoopScorer{}, 4, []ScoreInput{{FullName: "a/1"}, {FullName: "a/2"}})
+	if len(results) != 2 {
+		t.Fatalf("expected 2 batch results, got %d", len(results))
+	}
+}

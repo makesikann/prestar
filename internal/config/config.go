@@ -1,0 +1,435 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+)
+
+const LocalConfigName = "prestar.toml"
+
+// Config holds all global, LLM, filtering, and radar settings for prestar.
+type Config struct {
+	Language    string                 `toml:"language"`
+	GitHubToken string                 `toml:"github_token"`
+	DBPath      string                 `toml:"db_path"`
+	LLM         LLMConfig              `toml:"llm"`
+	Defaults    DefaultsConfig         `toml:"defaults"`
+	Radars      map[string]RadarConfig `toml:"radars"`
+}
+
+// LLMConfig configures the scoring provider and concurrency.
+type LLMConfig struct {
+	Provider        string `toml:"provider"`
+	Model           string `toml:"model"`
+	Concurrency     int    `toml:"concurrency"`
+	GeminiAPIKey    string `toml:"gemini_api_key"`
+	OpenAIAPIKey    string `toml:"openai_api_key"`
+	OpenAIBaseURL   string `toml:"openai_base_url"`
+	GroqAPIKey      string `toml:"groq_api_key"`
+	AnthropicAPIKey string `toml:"anthropic_api_key"`
+	OllamaEndpoint  string `toml:"ollama_endpoint"`
+}
+
+// DefaultsConfig defines global pre-LLM filter and scoring thresholds.
+type DefaultsConfig struct {
+	MinScore           int  `toml:"min_score"`
+	MinReadmeChars     int  `toml:"min_readme_chars"`
+	ReadmeMaxChars     int  `toml:"readme_max_chars"`
+	RequireLicense     bool `toml:"require_license"`
+	RequireCIOrRelease bool `toml:"require_ci_or_release"`
+}
+
+// RadarConfig defines a named GitHub search and scoring profile.
+type RadarConfig struct {
+	Enabled           bool     `toml:"enabled"`
+	Description       string   `toml:"description"`
+	Keywords          []string `toml:"keywords"`
+	Topics            []string `toml:"topics,omitempty"`
+	Languages         []string `toml:"languages"`
+	Stars             string   `toml:"stars"`
+	PushedWithinDays  int      `toml:"pushed_within_days"`
+	CreatedWithinDays int      `toml:"created_within_days,omitempty"`
+	GoodFirstIssues   bool     `toml:"good_first_issues,omitempty"`
+	HelpWantedIssues  bool     `toml:"help_wanted_issues,omitempty"`
+	BatchSize         int      `toml:"batch_size"`
+	Prompt            string   `toml:"prompt"`
+
+	MinScore           *int  `toml:"min_score,omitempty"`
+	MinReadmeChars     *int  `toml:"min_readme_chars,omitempty"`
+	ReadmeMaxChars     *int  `toml:"readme_max_chars,omitempty"`
+	RequireLicense     *bool `toml:"require_license,omitempty"`
+	RequireCIOrRelease *bool `toml:"require_ci_or_release,omitempty"`
+}
+
+// NamedRadar pairs a radar profile name with its configuration.
+type NamedRadar struct {
+	Name  string
+	Radar RadarConfig
+}
+
+func (r RadarConfig) EffectiveMinScore(d DefaultsConfig) int {
+	if r.MinScore != nil {
+		return *r.MinScore
+	}
+	return d.MinScore
+}
+
+func (r RadarConfig) EffectiveMinReadmeChars(d DefaultsConfig) int {
+	if r.MinReadmeChars != nil {
+		return *r.MinReadmeChars
+	}
+	return d.MinReadmeChars
+}
+
+func (r RadarConfig) EffectiveReadmeMaxChars(d DefaultsConfig) int {
+	if r.ReadmeMaxChars != nil {
+		return *r.ReadmeMaxChars
+	}
+	return d.ReadmeMaxChars
+}
+
+func (r RadarConfig) EffectiveRequireLicense(d DefaultsConfig) bool {
+	if r.RequireLicense != nil {
+		return *r.RequireLicense
+	}
+	return d.RequireLicense
+}
+
+func (r RadarConfig) EffectiveRequireCIOrRelease(d DefaultsConfig) bool {
+	if r.RequireCIOrRelease != nil {
+		return *r.RequireCIOrRelease
+	}
+	return d.RequireCIOrRelease
+}
+
+func (r RadarConfig) EffectiveBatchSize() int {
+	if r.BatchSize <= 0 {
+		return 50
+	}
+	if r.BatchSize > 100 {
+		return 100
+	}
+	return r.BatchSize
+}
+
+func baseDefaults() *Config {
+	return &Config{
+		Language: "turkish",
+		LLM: LLMConfig{
+			Provider:       "gemini",
+			Model:          "gemini-2.5-flash",
+			Concurrency:    4,
+			OpenAIBaseURL:  "https://api.openai.com/v1",
+			OllamaEndpoint: "http://localhost:11434/v1",
+		},
+		Defaults: DefaultsConfig{
+			MinScore:           7,
+			MinReadmeChars:     250,
+			ReadmeMaxChars:     4000,
+			RequireLicense:     true,
+			RequireCIOrRelease: true,
+		},
+		Radars: nil,
+	}
+}
+
+// DefaultConfig returns a fresh configuration populated with starter radar presets.
+func DefaultConfig() *Config {
+	cfg := baseDefaults()
+	cfg.Radars = Presets()
+	return cfg
+}
+
+// GlobalDir returns ~/.config/prestar (or PRESTAR_CONFIG_DIR when set).
+func GlobalDir() (string, error) {
+	if override := strings.TrimSpace(os.Getenv("PRESTAR_CONFIG_DIR")); override != "" {
+		return override, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve home directory: %w", err)
+	}
+	return filepath.Join(home, ".config", "prestar"), nil
+}
+
+// GlobalConfigPath returns ~/.config/prestar/config.toml.
+func GlobalConfigPath() (string, error) {
+	dir, err := GlobalDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "config.toml"), nil
+}
+
+// DefaultDBPath returns ~/.config/prestar/prestar.db.
+func DefaultDBPath() (string, error) {
+	dir, err := GlobalDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "prestar.db"), nil
+}
+
+// ResolvePath determines which config file to use: explicit > ./prestar.toml > global.
+func ResolvePath(explicitPath string) (string, bool, error) {
+	if strings.TrimSpace(explicitPath) != "" {
+		_, err := os.Stat(explicitPath)
+		if err == nil {
+			return explicitPath, true, nil
+		}
+		if os.IsNotExist(err) {
+			return explicitPath, false, nil
+		}
+		return "", false, fmt.Errorf("stat config %q: %w", explicitPath, err)
+	}
+
+	if _, err := os.Stat(LocalConfigName); err == nil {
+		return LocalConfigName, true, nil
+	} else if !os.IsNotExist(err) {
+		return "", false, fmt.Errorf("stat local config %q: %w", LocalConfigName, err)
+	}
+
+	globalPath, err := GlobalConfigPath()
+	if err != nil {
+		return "", false, err
+	}
+	if _, err := os.Stat(globalPath); err == nil {
+		return globalPath, true, nil
+	} else if os.IsNotExist(err) {
+		return globalPath, false, nil
+	} else {
+		return "", false, fmt.Errorf("stat global config %q: %w", globalPath, err)
+	}
+}
+
+// Load reads configuration from disk, or returns DefaultConfig when no file exists.
+func Load(explicitPath string) (*Config, string, bool, error) {
+	path, exists, err := ResolvePath(explicitPath)
+	if err != nil {
+		return nil, "", false, err
+	}
+	if !exists {
+		return DefaultConfig(), path, false, nil
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, path, true, fmt.Errorf("read config %q: %w", path, err)
+	}
+
+	cfg := baseDefaults()
+	if err := toml.Unmarshal(data, cfg); err != nil {
+		return nil, path, true, fmt.Errorf("parse config %q: %w", path, err)
+	}
+	if cfg.Radars == nil {
+		cfg.Radars = map[string]RadarConfig{}
+	}
+	if cfg.LLM.Concurrency <= 0 {
+		cfg.LLM.Concurrency = 4
+	}
+	if cfg.Defaults.MinScore <= 0 {
+		cfg.Defaults.MinScore = 7
+	}
+	if cfg.Defaults.MinReadmeChars < 0 {
+		cfg.Defaults.MinReadmeChars = 250
+	}
+	if cfg.Defaults.ReadmeMaxChars <= 0 {
+		cfg.Defaults.ReadmeMaxChars = 4000
+	}
+	return cfg, path, true, nil
+}
+
+// Save writes the configuration to disk as TOML.
+func Save(path string, cfg *Config) error {
+	if cfg == nil {
+		return fmt.Errorf("cannot save nil config")
+	}
+	dir := filepath.Dir(path)
+	if dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("create config dir %q: %w", dir, err)
+		}
+	}
+	data, err := toml.Marshal(cfg)
+	if err != nil {
+		return fmt.Errorf("marshal config: %w", err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return fmt.Errorf("write config %q: %w", path, err)
+	}
+	return nil
+}
+
+// EffectiveGitHubToken resolves GITHUB_TOKEN > GH_TOKEN > config.github_token.
+func (c *Config) EffectiveGitHubToken() string {
+	if v := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(os.Getenv("GH_TOKEN")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(c.GitHubToken)
+}
+
+// EffectiveDBPath resolves PRESTAR_DB_PATH > config.db_path > ~/.config/prestar/prestar.db.
+func (c *Config) EffectiveDBPath() (string, error) {
+	if v := strings.TrimSpace(os.Getenv("PRESTAR_DB_PATH")); v != "" {
+		return v, nil
+	}
+	if v := strings.TrimSpace(c.DBPath); v != "" {
+		return v, nil
+	}
+	return DefaultDBPath()
+}
+
+// EffectiveAPIKey resolves the API key for a provider (Env > Config).
+func (c *Config) EffectiveAPIKey(provider string) string {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "gemini":
+		if v := strings.TrimSpace(os.Getenv("GEMINI_API_KEY")); v != "" {
+			return v
+		}
+		return strings.TrimSpace(c.LLM.GeminiAPIKey)
+	case "openai":
+		if v := strings.TrimSpace(os.Getenv("OPENAI_API_KEY")); v != "" {
+			return v
+		}
+		return strings.TrimSpace(c.LLM.OpenAIAPIKey)
+	case "groq":
+		if v := strings.TrimSpace(os.Getenv("GROQ_API_KEY")); v != "" {
+			return v
+		}
+		return strings.TrimSpace(c.LLM.GroqAPIKey)
+	case "anthropic":
+		if v := strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY")); v != "" {
+			return v
+		}
+		return strings.TrimSpace(c.LLM.AnthropicAPIKey)
+	default:
+		return ""
+	}
+}
+
+// EffectiveOllamaEndpoint resolves OLLAMA_ENDPOINT > config.llm.ollama_endpoint > default.
+func (c *Config) EffectiveOllamaEndpoint() string {
+	if v := strings.TrimSpace(os.Getenv("OLLAMA_ENDPOINT")); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(c.LLM.OllamaEndpoint); v != "" {
+		return v
+	}
+	return "http://localhost:11434/v1"
+}
+
+// SelectRadars returns either a single named radar (even if disabled) or all enabled radars sorted by name.
+func (c *Config) SelectRadars(onlyName string) ([]NamedRadar, error) {
+	if name := strings.TrimSpace(onlyName); name != "" {
+		r, ok := c.Radars[name]
+		if !ok {
+			return nil, fmt.Errorf("unknown radar %q", name)
+		}
+		return []NamedRadar{{Name: name, Radar: r}}, nil
+	}
+
+	var names []string
+	for name, r := range c.Radars {
+		if r.Enabled {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+
+	out := make([]NamedRadar, 0, len(names))
+	for _, name := range names {
+		out = append(out, NamedRadar{Name: name, Radar: c.Radars[name]})
+	}
+	return out, nil
+}
+
+// SetValue updates a configuration key using cmt-style key names.
+func (c *Config) SetValue(key, value string) error {
+	k := strings.ToLower(strings.TrimSpace(key))
+	v := strings.TrimSpace(value)
+
+	switch k {
+	case "language":
+		if v == "" {
+			return fmt.Errorf("language cannot be empty")
+		}
+		c.Language = v
+	case "github-token", "github_token":
+		c.GitHubToken = v
+	case "db-path", "db_path":
+		c.DBPath = v
+	case "provider":
+		p := strings.ToLower(v)
+		switch p {
+		case "gemini", "openai", "groq", "ollama", "anthropic", "none":
+			c.LLM.Provider = p
+		default:
+			return fmt.Errorf("unsupported provider %q (expected gemini, openai, groq, ollama, anthropic, or none)", v)
+		}
+	case "model":
+		if v == "" {
+			return fmt.Errorf("model cannot be empty")
+		}
+		c.LLM.Model = v
+	case "concurrency":
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 32 {
+			return fmt.Errorf("concurrency must be an integer between 1 and 32")
+		}
+		c.LLM.Concurrency = n
+	case "api-key", "gemini-api-key", "gemini_api_key":
+		c.LLM.GeminiAPIKey = v
+	case "openai-api-key", "openai_api_key":
+		c.LLM.OpenAIAPIKey = v
+	case "openai-base-url", "openai_base_url":
+		c.LLM.OpenAIBaseURL = v
+	case "groq-api-key", "groq_api_key":
+		c.LLM.GroqAPIKey = v
+	case "anthropic-api-key", "anthropic_api_key":
+		c.LLM.AnthropicAPIKey = v
+	case "ollama-endpoint", "ollama_endpoint":
+		c.LLM.OllamaEndpoint = v
+	case "min-score", "min_score":
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 10 {
+			return fmt.Errorf("min-score must be an integer between 1 and 10")
+		}
+		c.Defaults.MinScore = n
+	case "min-readme-chars", "min_readme_chars":
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return fmt.Errorf("min-readme-chars must be a non-negative integer")
+		}
+		c.Defaults.MinReadmeChars = n
+	case "readme-max-chars", "readme_max_chars":
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 100 {
+			return fmt.Errorf("readme-max-chars must be >= 100")
+		}
+		c.Defaults.ReadmeMaxChars = n
+	case "require-license", "require_license":
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("require-license must be true or false")
+		}
+		c.Defaults.RequireLicense = b
+	case "require-ci-or-release", "require_ci_or_release":
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("require-ci-or-release must be true or false")
+		}
+		c.Defaults.RequireCIOrRelease = b
+	default:
+		return fmt.Errorf("unknown config key %q", key)
+	}
+	return nil
+}
