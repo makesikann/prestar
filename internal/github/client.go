@@ -13,17 +13,24 @@ import (
 	"github.com/makesikann/prestar/internal/config"
 )
 
-const defaultEndpoint = "https://api.github.com/graphql"
+const (
+	defaultEndpoint = "https://api.github.com/graphql"
+	defaultPageSize = 15
+)
 
 const searchGraphQLQuery = `
-query SearchRadars($query: String!, $first: Int!) {
+query SearchRadars($query: String!, $first: Int!, $after: String) {
   rateLimit {
     cost
     remaining
     resetAt
   }
-  search(query: $query, type: REPOSITORY, first: $first) {
+  search(query: $query, type: REPOSITORY, first: $first, after: $after) {
     repositoryCount
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
     nodes {
       ... on Repository {
         databaseId
@@ -79,12 +86,6 @@ query SearchRadars($query: String!, $first: Int!) {
           }
         }
         readmeLower: object(expression: "HEAD:readme.md") {
-          ... on Blob {
-            text
-            isBinary
-          }
-        }
-        readmeRST: object(expression: "HEAD:README.rst") {
           ... on Blob {
             text
             isBinary
@@ -170,32 +171,49 @@ func (c *Client) SearchRadar(ctx context.Context, radar config.RadarConfig, now 
 	}
 
 	for _, q := range queries {
-		resp, err := c.execSearch(ctx, q, batchSize)
-		if err != nil {
-			return nil, err
-		}
-		out.TotalMatched += resp.Data.Search.RepositoryCount
-		out.RateLimit = RateLimit{
-			Cost:      resp.Data.RateLimit.Cost,
-			Remaining: resp.Data.RateLimit.Remaining,
-			ResetAt:   resp.Data.RateLimit.ResetAt,
-		}
+		var cursor *string
+		collectedForQuery := 0
+		for collectedForQuery < batchSize {
+			pageSize := defaultPageSize
+			if remaining := batchSize - collectedForQuery; remaining < pageSize {
+				pageSize = remaining
+			}
+			resp, err := c.execSearch(ctx, q, pageSize, cursor)
+			if err != nil {
+				return nil, err
+			}
+			if cursor == nil {
+				out.TotalMatched += resp.Data.Search.RepositoryCount
+			}
+			out.RateLimit = RateLimit{
+				Cost:      resp.Data.RateLimit.Cost,
+				Remaining: resp.Data.RateLimit.Remaining,
+				ResetAt:   resp.Data.RateLimit.ResetAt,
+			}
 
-		for _, node := range resp.Data.Search.Nodes {
-			if node.NameWithOwner == "" {
-				continue
+			for _, node := range resp.Data.Search.Nodes {
+				if node.NameWithOwner == "" {
+					continue
+				}
+				collectedForQuery++
+				if _, exists := seen[node.NameWithOwner]; exists {
+					continue
+				}
+				seen[node.NameWithOwner] = struct{}{}
+				out.Repos = append(out.Repos, mapNode(node))
 			}
-			if _, exists := seen[node.NameWithOwner]; exists {
-				continue
+
+			if !resp.Data.Search.PageInfo.HasNextPage || resp.Data.Search.PageInfo.EndCursor == "" || len(resp.Data.Search.Nodes) == 0 {
+				break
 			}
-			seen[node.NameWithOwner] = struct{}{}
-			out.Repos = append(out.Repos, mapNode(node))
+			next := resp.Data.Search.PageInfo.EndCursor
+			cursor = &next
 		}
 	}
 	return out, nil
 }
 
-func (c *Client) execSearch(ctx context.Context, query string, first int) (*graphQLResponse, error) {
+func (c *Client) execSearch(ctx context.Context, query string, first int, after *string) (*graphQLResponse, error) {
 	endpoint := c.Endpoint
 	if endpoint == "" {
 		endpoint = defaultEndpoint
@@ -205,12 +223,16 @@ func (c *Client) execSearch(ctx context.Context, query string, first int) (*grap
 		httpClient = &http.Client{Timeout: 30 * time.Second}
 	}
 
+	vars := map[string]any{
+		"query": query,
+		"first": first,
+	}
+	if after != nil && *after != "" {
+		vars["after"] = *after
+	}
 	payload := map[string]any{
-		"query": searchGraphQLQuery,
-		"variables": map[string]any{
-			"query": query,
-			"first": first,
-		},
+		"query":     searchGraphQLQuery,
+		"variables": vars,
 	}
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
@@ -292,7 +314,7 @@ func mapNode(n repoNode) CandidateRepo {
 	hasCI := n.Workflows != nil && len(n.Workflows.Entries) > 0
 	hasRelease := n.Releases.TotalCount > 0 || n.Tags.TotalCount > 0
 
-	readme := firstTextBlob(n.ReadmeMD, n.ReadmeLower, n.ReadmeRST)
+	readme := firstTextBlob(n.ReadmeMD, n.ReadmeLower)
 
 	return CandidateRepo{
 		GitHubID:         n.DatabaseID,
@@ -334,8 +356,12 @@ type graphQLResponse struct {
 			ResetAt   time.Time `json:"resetAt"`
 		} `json:"rateLimit"`
 		Search struct {
-			RepositoryCount int        `json:"repositoryCount"`
-			Nodes           []repoNode `json:"nodes"`
+			RepositoryCount int `json:"repositoryCount"`
+			PageInfo        struct {
+				HasNextPage bool   `json:"hasNextPage"`
+				EndCursor   string `json:"endCursor"`
+			} `json:"pageInfo"`
+			Nodes []repoNode `json:"nodes"`
 		} `json:"search"`
 	} `json:"data"`
 	Errors []struct {
@@ -390,7 +416,6 @@ type repoNode struct {
 	} `json:"workflows"`
 	ReadmeMD    *blobNode `json:"readmeMD"`
 	ReadmeLower *blobNode `json:"readmeLower"`
-	ReadmeRST   *blobNode `json:"readmeRST"`
 }
 
 type blobNode struct {
