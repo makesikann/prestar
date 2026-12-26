@@ -70,6 +70,7 @@ func NewRootCmd() *cobra.Command {
 	root.AddCommand(
 		newInitCmd(),
 		newScanCmd(),
+		newRescoreCmd(),
 		newWatchCmd(),
 		newListCmd(),
 		newDigestCmd(),

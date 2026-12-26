@@ -90,7 +90,7 @@ func TestTwoPassScanDeduplicatesLLMAndUpdatesVelocity(t *testing.T) {
 	scorer := &countingScorer{}
 
 	t1 := time.Date(2026, 12, 26, 6, 0, 0, 0, time.UTC)
-	rep1, err := Run(context.Background(), cfg, st, gh, scorer, ScanOptions{RadarName: "early-ai-cli", Now: t1})
+	rep1, err := Run(context.Background(), cfg, st, gh, scorer, ScanOptions{RadarName: "devtools-cli", Now: t1})
 	if err != nil {
 		t.Fatalf("Run pass 1: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestTwoPassScanDeduplicatesLLMAndUpdatesVelocity(t *testing.T) {
 	// Pass 2: 6 hours later, stars increased from 20 -> 44, LLM calls must remain 1!
 	atomic.StoreInt32(&pass, 1)
 	t2 := t1.Add(6 * time.Hour)
-	rep2, err := Run(context.Background(), cfg, st, gh, scorer, ScanOptions{RadarName: "early-ai-cli", Now: t2})
+	rep2, err := Run(context.Background(), cfg, st, gh, scorer, ScanOptions{RadarName: "devtools-cli", Now: t2})
 	if err != nil {
 		t.Fatalf("Run pass 2: %v", err)
 	}
@@ -126,4 +126,87 @@ func itoa(n int) string {
 		return "20"
 	}
 	return "44"
+}
+
+type batchMockScorer struct {
+	multiCalls int32
+}
+
+func (b *batchMockScorer) Name() string { return "batch-mock" }
+func (b *batchMockScorer) Score(_ context.Context, in llm.ScoreInput) (llm.ScoreResult, error) {
+	return llm.ScoreResult{FullName: in.FullName, Score: 6, Category: "CLI"}, nil
+}
+func (b *batchMockScorer) ScoreMulti(_ context.Context, inputs []llm.ScoreInput) (map[string]llm.ScoreResult, error) {
+	atomic.AddInt32(&b.multiCalls, 1)
+	out := make(map[string]llm.ScoreResult, len(inputs))
+	for i, in := range inputs {
+		sc := 6 // wrapper ceiling
+		if i == 0 {
+			sc = 9 // rare gem
+		}
+		out[in.FullName] = llm.ScoreResult{
+			FullName:   in.FullName,
+			Score:      sc,
+			Category:   "Systems",
+			Summary:    "Recalibrated " + in.FullName,
+			WhyNotable: "Ruthless rubric applied.",
+			Tags:       []string{"systems"},
+		}
+	}
+	return out, nil
+}
+
+func TestRescorePreservesBookmarkAndBatchesRPD(t *testing.T) {
+	cfg := config.DefaultConfig()
+	st, err := store.Open(filepath.Join(t.TempDir(), "prestar.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	now := time.Now().UTC()
+	for idx, name := range []string{"org/kernel-wasm", "org/vinted-mcp", "org/dingtalk-mcp"} {
+		status := store.StatusNew
+		if idx == 0 {
+			status = store.StatusBookmarked
+		}
+		if err := st.SaveNewRepo(context.Background(), &store.Repo{
+			FullName:       name,
+			GitHubID:       int64(200 + idx),
+			URL:            "https://github.com/" + name,
+			ReadmeExcerpt:  "Detailed technical architecture README for " + name,
+			RepoCreatedAt:  now.Add(-48 * time.Hour),
+			RepoPushedAt:   now,
+			RadarName:      "systems-infra",
+			LLMScore:       9, // inflated v0.1 score
+			Status:         status,
+			VelocityPerDay: float64(30 - idx*5),
+			FirstSeenAt:    now,
+			LastSeenAt:     now,
+			ScoredAt:       &now,
+		}); err != nil {
+			t.Fatalf("SaveNewRepo: %v", err)
+		}
+	}
+
+	scorer := &batchMockScorer{}
+	rep, err := Rescore(context.Background(), cfg, st, nil, scorer, RescoreOptions{})
+	if err != nil {
+		t.Fatalf("Rescore: %v", err)
+	}
+	if rep.LLMRequests != 1 || atomic.LoadInt32(&scorer.multiCalls) != 1 {
+		t.Fatalf("expected 3 repos rescored in 1 single RPD batch call, got reqs=%d", rep.LLMRequests)
+	}
+	if rep.ScoreHistogram[9] != 1 || rep.ScoreHistogram[6] != 2 {
+		t.Fatalf("expected 1 nine and 2 sixes after calibration, got %+v", rep.ScoreHistogram)
+	}
+
+	gem, _ := st.GetRepo(context.Background(), "org/kernel-wasm")
+	if gem.Status != store.StatusBookmarked || gem.LLMScore != 9 {
+		t.Fatalf("bookmark status or score lost: %+v", gem)
+	}
+	capped, _ := st.GetRepo(context.Background(), "org/vinted-mcp")
+	if capped.LLMScore != 6 {
+		t.Fatalf("expected wrapper capped at 6, got %d", capped.LLMScore)
+	}
 }

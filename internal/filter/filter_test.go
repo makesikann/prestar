@@ -67,6 +67,23 @@ func TestEvaluateStrictRules(t *testing.T) {
 	if d := Evaluate(short, rules); d.Passed || d.Reason != ReasonShortReadme {
 		t.Fatalf("expected ReasonShortReadme, got %+v", d)
 	}
+
+	// ExcludeKeywords: rejects MCP/agent hype, preserves "User-Agent" and "strcmp"
+	nonAIRules := rules
+	nonAIRules.ExcludeKeywords = []string{"mcp", "agent", "claude"}
+
+	mcpRepo := baseCandidate()
+	mcpRepo.FullName = "foo/playwright-mcp"
+	if d := Evaluate(mcpRepo, nonAIRules); d.Passed || d.Reason != ReasonExcludedKeyword {
+		t.Fatalf("expected ReasonExcludedKeyword for playwright-mcp, got %+v", d)
+	}
+
+	httpProxy := baseCandidate()
+	httpProxy.FullName = "foo/strcmp-proxy"
+	httpProxy.Description = "Fast HTTP/3 proxy with custom User-Agent rotation"
+	if d := Evaluate(httpProxy, nonAIRules); !d.Passed {
+		t.Fatalf("User-Agent and strcmp should NOT trigger mcp/agent exclusion, got %+v", d)
+	}
 }
 
 func TestCleanReadmeBase64AndUTF8Truncation(t *testing.T) {

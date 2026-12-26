@@ -102,7 +102,27 @@ func newRadarCmd() *cobra.Command {
 		},
 	}
 
-	radarCmd.AddCommand(listCmd, addCmd, enableCmd, disableCmd)
+	var replaceLegacy bool
+	syncCmd := &cobra.Command{
+		Use:   "sync-presets",
+		Short: "6 dengeli v0.2 radar şablonunu mevcut config.toml dosyasına senkronize eder",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, cfgPath, _, err := config.Load(flagConfigPath)
+			if err != nil {
+				return err
+			}
+			added, updated, removed := cfg.SyncPresets(replaceLegacy)
+			if err := config.Save(cfgPath, cfg); err != nil {
+				return err
+			}
+			fmt.Printf("Radar şablonları güncellendi (%s): +%d eklendi, ~%d yenilendi, -%d eski şablon kaldırıldı.\n",
+				cfgPath, len(added), len(updated), len(removed))
+			return nil
+		},
+	}
+	syncCmd.Flags().BoolVar(&replaceLegacy, "replace", false, "Mevcut preset'leri güncel varsayılanlarla ez ve eski v0.1 şablonlarını kaldır")
+
+	radarCmd.AddCommand(listCmd, addCmd, enableCmd, disableCmd, syncCmd)
 	return radarCmd
 }
 

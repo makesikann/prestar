@@ -45,9 +45,10 @@ func TestExploreModelTriageAndFilters(t *testing.T) {
 		FullName:      "org/tui-test",
 		GitHubID:      1,
 		URL:           "https://github.com/org/tui-test",
+		Language:      "Rust",
 		RepoCreatedAt: now.Add(-24 * time.Hour),
 		RepoPushedAt:  now,
-		RadarName:     "early-ai-cli",
+		RadarName:     "systems-infra",
 		LLMScore:      9,
 		Status:        store.StatusNew,
 		FirstSeenAt:   now,
@@ -55,6 +56,23 @@ func TestExploreModelTriageAndFilters(t *testing.T) {
 		ScoredAt:      &now,
 	}); err != nil {
 		t.Fatalf("SaveNewRepo: %v", err)
+	}
+	// Also save a score-6 wrapper repo: must be hidden by default minScore=7!
+	if err := st.SaveNewRepo(context.Background(), &store.Repo{
+		FullName:      "org/low-wrapper",
+		GitHubID:      2,
+		URL:           "https://github.com/org/low-wrapper",
+		Language:      "Python",
+		RepoCreatedAt: now.Add(-24 * time.Hour),
+		RepoPushedAt:  now,
+		RadarName:     "early-ai",
+		LLMScore:      6,
+		Status:        store.StatusNew,
+		FirstSeenAt:   now,
+		LastSeenAt:    now,
+		ScoredAt:      &now,
+	}); err != nil {
+		t.Fatalf("SaveNewRepo low: %v", err)
 	}
 
 	m := NewExploreModel(config.DefaultConfig(), st)
@@ -64,8 +82,36 @@ func TestExploreModelTriageAndFilters(t *testing.T) {
 	msg := m.loadReposCmd()()
 	next, _ = m.Update(msg)
 	m = next.(ExploreModel)
+	if len(m.repos) != 1 || m.repos[0].FullName != "org/tui-test" {
+		t.Fatalf("expected only score>=7 repo loaded (1), got %d", len(m.repos))
+	}
+
+	// Test '/' inline search and Esc clear
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+	m = next.(ExploreModel)
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("nomatch")})
+	m = next.(ExploreModel)
+	if len(m.repos) != 0 {
+		t.Fatalf("expected 0 repos for 'nomatch', got %d", len(m.repos))
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = next.(ExploreModel)
 	if len(m.repos) != 1 {
-		t.Fatalf("expected 1 repo loaded, got %d", len(m.repos))
+		t.Fatalf("expected search cleared back to 1 repo, got %d", len(m.repos))
+	}
+
+	// Test 'm' threshold cycle (7 -> 8 -> 9 -> 6)
+	for range 3 {
+		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
+		m = next.(ExploreModel)
+	}
+	if m.minScore != 6 {
+		t.Fatalf("expected minScore=6 after 3 presses, got %d", m.minScore)
+	}
+	next, _ = m.Update(m.loadReposCmd()())
+	m = next.(ExploreModel)
+	if len(m.repos) != 2 {
+		t.Fatalf("expected 2 repos when minScore=6, got %d", len(m.repos))
 	}
 
 	// Press 'b' to bookmark

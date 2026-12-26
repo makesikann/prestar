@@ -44,7 +44,7 @@ func newDigestCmd() *cobra.Command {
 				Status:    status,
 				MinScore:  minScore,
 				Since:     &sinceTime,
-				SortBy:    store.SortByRank,
+				SortBy:    store.SortByBalanced,
 				Limit:     limit,
 			})
 			if err != nil {

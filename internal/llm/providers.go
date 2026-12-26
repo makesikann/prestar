@@ -50,7 +50,7 @@ func NewScorer(cfg *config.Config, forceNoLLM bool) (Scorer, error) {
 	}
 
 	model := ResolveModel(provider, cfg.LLM.Model)
-	client := &http.Client{Timeout: 45 * time.Second}
+	client := &http.Client{Timeout: 75 * time.Second}
 
 	switch provider {
 	case "gemini":
@@ -128,26 +128,52 @@ type GeminiScorer struct {
 func (g *GeminiScorer) Name() string { return "gemini" }
 
 func (g *GeminiScorer) Score(ctx context.Context, in ScoreInput) (ScoreResult, error) {
+	text, err := g.complete(ctx, buildSystemPrompt(in.SummaryLang), buildUserPrompt(in))
+	if err != nil {
+		return ScoreResult{}, err
+	}
+	return ParseScoreJSON(text)
+}
+
+func (g *GeminiScorer) ScoreMulti(ctx context.Context, inputs []ScoreInput) (map[string]ScoreResult, error) {
+	if len(inputs) == 0 {
+		return nil, nil
+	}
+	if len(inputs) == 1 {
+		res, err := g.Score(ctx, inputs[0])
+		if err != nil {
+			return nil, err
+		}
+		return map[string]ScoreResult{inputs[0].FullName: res}, nil
+	}
+	text, err := g.complete(ctx, buildBatchSystemPrompt(inputs[0].SummaryLang, len(inputs)), buildBatchUserPrompt(inputs))
+	if err != nil {
+		return nil, err
+	}
+	return ParseMultiScoreJSON(text, inputs)
+}
+
+func (g *GeminiScorer) complete(ctx context.Context, sysPrompt, userPrompt string) (string, error) {
 	url := fmt.Sprintf("%s/models/%s:generateContent?key=%s", strings.TrimRight(g.BaseURL, "/"), g.Model, g.APIKey)
 	body := map[string]any{
 		"systemInstruction": map[string]any{
-			"parts": []map[string]string{{"text": buildSystemPrompt(in.SummaryLang)}},
+			"parts": []map[string]string{{"text": sysPrompt}},
 		},
 		"contents": []map[string]any{
 			{
 				"role":  "user",
-				"parts": []map[string]string{{"text": buildUserPrompt(in)}},
+				"parts": []map[string]string{{"text": userPrompt}},
 			},
 		},
 		"generationConfig": map[string]any{
-			"temperature":      0.2,
+			"temperature":      0.15,
 			"responseMimeType": "application/json",
 		},
 	}
 
 	raw, err := postJSONWithRetry(ctx, g.HTTPClient, url, nil, body)
 	if err != nil {
-		return ScoreResult{}, err
+		return "", err
 	}
 
 	var resp struct {
@@ -160,12 +186,12 @@ func (g *GeminiScorer) Score(ctx context.Context, in ScoreInput) (ScoreResult, e
 		} `json:"candidates"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return ScoreResult{}, fmt.Errorf("decode gemini response: %w", err)
+		return "", fmt.Errorf("decode gemini response: %w", err)
 	}
 	if len(resp.Candidates) == 0 || len(resp.Candidates[0].Content.Parts) == 0 {
-		return ScoreResult{}, fmt.Errorf("empty gemini response")
+		return "", fmt.Errorf("empty gemini response")
 	}
-	return ParseScoreJSON(resp.Candidates[0].Content.Parts[0].Text)
+	return resp.Candidates[0].Content.Parts[0].Text, nil
 }
 
 // OpenAICompatScorer calls /chat/completions for OpenAI, Groq, OpenRouter, and Ollama.
@@ -180,6 +206,32 @@ type OpenAICompatScorer struct {
 func (o *OpenAICompatScorer) Name() string { return o.ProviderName }
 
 func (o *OpenAICompatScorer) Score(ctx context.Context, in ScoreInput) (ScoreResult, error) {
+	text, err := o.complete(ctx, buildSystemPrompt(in.SummaryLang), buildUserPrompt(in))
+	if err != nil {
+		return ScoreResult{}, err
+	}
+	return ParseScoreJSON(text)
+}
+
+func (o *OpenAICompatScorer) ScoreMulti(ctx context.Context, inputs []ScoreInput) (map[string]ScoreResult, error) {
+	if len(inputs) == 0 {
+		return nil, nil
+	}
+	if len(inputs) == 1 {
+		res, err := o.Score(ctx, inputs[0])
+		if err != nil {
+			return nil, err
+		}
+		return map[string]ScoreResult{inputs[0].FullName: res}, nil
+	}
+	text, err := o.complete(ctx, buildBatchSystemPrompt(inputs[0].SummaryLang, len(inputs)), buildBatchUserPrompt(inputs))
+	if err != nil {
+		return nil, err
+	}
+	return ParseMultiScoreJSON(text, inputs)
+}
+
+func (o *OpenAICompatScorer) complete(ctx context.Context, sysPrompt, userPrompt string) (string, error) {
 	url := strings.TrimRight(o.BaseURL, "/") + "/chat/completions"
 	headers := map[string]string{}
 	if o.APIKey != "" {
@@ -187,17 +239,17 @@ func (o *OpenAICompatScorer) Score(ctx context.Context, in ScoreInput) (ScoreRes
 	}
 	body := map[string]any{
 		"model":       o.Model,
-		"temperature": 0.2,
+		"temperature": 0.15,
 		"messages": []map[string]string{
-			{"role": "system", "content": buildSystemPrompt(in.SummaryLang)},
-			{"role": "user", "content": buildUserPrompt(in)},
+			{"role": "system", "content": sysPrompt},
+			{"role": "user", "content": userPrompt},
 		},
 		"response_format": map[string]string{"type": "json_object"},
 	}
 
 	raw, err := postJSONWithRetry(ctx, o.HTTPClient, url, headers, body)
 	if err != nil {
-		return ScoreResult{}, err
+		return "", err
 	}
 
 	var resp struct {
@@ -208,12 +260,12 @@ func (o *OpenAICompatScorer) Score(ctx context.Context, in ScoreInput) (ScoreRes
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return ScoreResult{}, fmt.Errorf("decode %s response: %w", o.ProviderName, err)
+		return "", fmt.Errorf("decode %s response: %w", o.ProviderName, err)
 	}
 	if len(resp.Choices) == 0 {
-		return ScoreResult{}, fmt.Errorf("empty %s response", o.ProviderName)
+		return "", fmt.Errorf("empty %s response", o.ProviderName)
 	}
-	return ParseScoreJSON(resp.Choices[0].Message.Content)
+	return resp.Choices[0].Message.Content, nil
 }
 
 // AnthropicScorer calls Anthropic /v1/messages.
@@ -227,6 +279,32 @@ type AnthropicScorer struct {
 func (a *AnthropicScorer) Name() string { return "anthropic" }
 
 func (a *AnthropicScorer) Score(ctx context.Context, in ScoreInput) (ScoreResult, error) {
+	text, err := a.complete(ctx, buildSystemPrompt(in.SummaryLang), buildUserPrompt(in), 512)
+	if err != nil {
+		return ScoreResult{}, err
+	}
+	return ParseScoreJSON(text)
+}
+
+func (a *AnthropicScorer) ScoreMulti(ctx context.Context, inputs []ScoreInput) (map[string]ScoreResult, error) {
+	if len(inputs) == 0 {
+		return nil, nil
+	}
+	if len(inputs) == 1 {
+		res, err := a.Score(ctx, inputs[0])
+		if err != nil {
+			return nil, err
+		}
+		return map[string]ScoreResult{inputs[0].FullName: res}, nil
+	}
+	text, err := a.complete(ctx, buildBatchSystemPrompt(inputs[0].SummaryLang, len(inputs)), buildBatchUserPrompt(inputs), 2500)
+	if err != nil {
+		return nil, err
+	}
+	return ParseMultiScoreJSON(text, inputs)
+}
+
+func (a *AnthropicScorer) complete(ctx context.Context, sysPrompt, userPrompt string, maxTokens int) (string, error) {
 	url := strings.TrimRight(a.BaseURL, "/") + "/messages"
 	headers := map[string]string{
 		"x-api-key":         a.APIKey,
@@ -234,17 +312,17 @@ func (a *AnthropicScorer) Score(ctx context.Context, in ScoreInput) (ScoreResult
 	}
 	body := map[string]any{
 		"model":       a.Model,
-		"max_tokens":  512,
-		"temperature": 0.2,
-		"system":      buildSystemPrompt(in.SummaryLang),
+		"max_tokens":  maxTokens,
+		"temperature": 0.15,
+		"system":      sysPrompt,
 		"messages": []map[string]string{
-			{"role": "user", "content": buildUserPrompt(in)},
+			{"role": "user", "content": userPrompt},
 		},
 	}
 
 	raw, err := postJSONWithRetry(ctx, a.HTTPClient, url, headers, body)
 	if err != nil {
-		return ScoreResult{}, err
+		return "", err
 	}
 
 	var resp struct {
@@ -253,17 +331,17 @@ func (a *AnthropicScorer) Score(ctx context.Context, in ScoreInput) (ScoreResult
 		} `json:"content"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return ScoreResult{}, fmt.Errorf("decode anthropic response: %w", err)
+		return "", fmt.Errorf("decode anthropic response: %w", err)
 	}
 	if len(resp.Content) == 0 {
-		return ScoreResult{}, fmt.Errorf("empty anthropic response")
+		return "", fmt.Errorf("empty anthropic response")
 	}
-	return ParseScoreJSON(resp.Content[0].Text)
+	return resp.Content[0].Text, nil
 }
 
 func postJSONWithRetry(ctx context.Context, client *http.Client, url string, headers map[string]string, payload any) ([]byte, error) {
 	if client == nil {
-		client = &http.Client{Timeout: 45 * time.Second}
+		client = &http.Client{Timeout: 75 * time.Second}
 	}
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
@@ -273,7 +351,7 @@ func postJSONWithRetry(ctx context.Context, client *http.Client, url string, hea
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
 		if attempt > 0 {
-			backoff := time.Duration(attempt*attempt) * 600 * time.Millisecond
+			backoff := time.Duration(attempt*attempt) * 800 * time.Millisecond
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()

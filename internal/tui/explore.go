@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/bubbles/spinner"
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/makesikann/prestar/internal/config"
@@ -21,16 +22,30 @@ var (
 	tuiTabActive   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("86")).Padding(0, 1)
 	tuiTabInactive = lipgloss.NewStyle().Foreground(lipgloss.Color("245")).Padding(0, 1)
 	tuiPaneBorder  = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("238")).Padding(0, 1)
-	tuiActiveItem  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("86"))
-	tuiScoreBadge  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220"))
-	tuiDim         = lipgloss.NewStyle().Foreground(lipgloss.Color("243"))
-	tuiToastStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("42"))
-	tuiErrStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("196"))
+	tuiActiveItem  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("255"))
+	tuiCursorArrow = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("86"))
+
+	// Visual hierarchy score & velocity badges
+	tuiScore10     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("46"))
+	tuiScore9      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220"))
+	tuiScore8      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("86"))
+	tuiScore7      = lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
+	tuiScoreLow    = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
+	tuiVelHot      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("208"))
+	tuiVelNorm     = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
+	tuiBadgeOK     = lipgloss.NewStyle().Foreground(lipgloss.Color("42"))
+	tuiBadgeGFI    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("213"))
+	tuiSectionHead = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("86"))
+
+	tuiDim        = lipgloss.NewStyle().Foreground(lipgloss.Color("243"))
+	tuiToastStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("42"))
+	tuiErrStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("196"))
 )
 
 var (
 	statusTabs = []string{store.StatusNew, store.StatusBookmarked, "all"}
-	sortModes  = []string{store.SortByRank, store.SortByVelocity, store.SortByScore, store.SortByStars, store.SortByRecent}
+	sortModes  = []string{store.SortByBalanced, store.SortByRank, store.SortByVelocity, store.SortByScore, store.SortByStars, store.SortByRecent}
+	minScores  = []int{7, 8, 9, 6, 1}
 )
 
 type reposLoadedMsg struct {
@@ -45,20 +60,24 @@ type scanFinishedMsg struct {
 
 // ExploreModel is the split-pane Bubble Tea TUI for reviewing and triaging repos.
 type ExploreModel struct {
-	cfg        *config.Config
-	store      *store.Store
-	repos      []store.Repo
-	cursor     int
-	tabIdx     int
-	sortIdx    int
-	radarIdx   int
-	radarNames []string
-	width      int
-	height     int
-	scanning   bool
-	spinner    spinner.Model
-	toast      string
-	errMsg     string
+	cfg         *config.Config
+	store       *store.Store
+	allRepos    []store.Repo
+	repos       []store.Repo
+	cursor      int
+	tabIdx      int
+	sortIdx     int
+	radarIdx    int
+	radarNames  []string
+	minScore    int
+	searching   bool
+	searchInput textinput.Model
+	width       int
+	height      int
+	scanning    bool
+	spinner     spinner.Model
+	toast       string
+	errMsg      string
 }
 
 // NewExploreModel creates a new split-pane ExploreModel.
@@ -66,23 +85,45 @@ func NewExploreModel(cfg *config.Config, st *store.Store) ExploreModel {
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 
-	radars := []string{""}
+	ti := textinput.New()
+	ti.Placeholder = "repo, dil, özet veya etiket ara..."
+	ti.CharLimit = 64
+	ti.Width = 34
+
+	seenRadars := make(map[string]struct{})
 	if cfg != nil {
-		var names []string
 		for name := range cfg.Radars {
-			names = append(names, name)
+			seenRadars[name] = struct{}{}
 		}
-		sort.Strings(names)
-		radars = append(radars, names...)
+	}
+	if st != nil {
+		if dbRadars, err := st.DistinctRadars(context.Background()); err == nil {
+			for _, name := range dbRadars {
+				seenRadars[name] = struct{}{}
+			}
+		}
+	}
+	var names []string
+	for name := range seenRadars {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	radars := append([]string{""}, names...)
+
+	initMin := 7
+	if cfg != nil && cfg.Defaults.MinScore > 0 {
+		initMin = cfg.Defaults.MinScore
 	}
 
 	return ExploreModel{
-		cfg:        cfg,
-		store:      st,
-		radarNames: radars,
-		spinner:    sp,
-		width:      110,
-		height:     30,
+		cfg:         cfg,
+		store:       st,
+		radarNames:  radars,
+		minScore:    initMin,
+		searchInput: ti,
+		spinner:     sp,
+		width:       120,
+		height:      32,
 	}
 }
 
@@ -94,12 +135,36 @@ func (m ExploreModel) loadReposCmd() tea.Cmd {
 	f := store.ListFilter{
 		Status:    statusTabs[m.tabIdx],
 		RadarName: m.radarNames[m.radarIdx],
+		MinScore:  m.minScore,
 		SortBy:    sortModes[m.sortIdx],
-		Limit:     100,
+		Limit:     150,
 	}
 	return func() tea.Msg {
 		repos, err := m.store.ListRepos(context.Background(), f)
 		return reposLoadedMsg{repos: repos, err: err}
+	}
+}
+
+func (m *ExploreModel) applySearchFilter() {
+	q := strings.ToLower(strings.TrimSpace(m.searchInput.Value()))
+	if q == "" {
+		m.repos = m.allRepos
+	} else {
+		filtered := make([]store.Repo, 0, len(m.allRepos))
+		for _, r := range m.allRepos {
+			hay := strings.ToLower(strings.Join([]string{
+				r.FullName, r.Language, r.RadarName, r.LLMCategory,
+				r.LLMSummary, r.LLMWhyNotable, r.Description,
+				strings.Join(r.LLMTags, " "), strings.Join(r.Topics, " "),
+			}, " "))
+			if strings.Contains(hay, q) {
+				filtered = append(filtered, r)
+			}
+		}
+		m.repos = filtered
+	}
+	if m.cursor >= len(m.repos) {
+		m.cursor = maxInt(0, len(m.repos)-1)
 	}
 }
 
@@ -133,10 +198,8 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.errMsg = msg.err.Error()
 			return m, nil
 		}
-		m.repos = msg.repos
-		if m.cursor >= len(m.repos) {
-			m.cursor = maxInt(0, len(m.repos)-1)
-		}
+		m.allRepos = msg.repos
+		m.applySearchFilter()
 	case scanFinishedMsg:
 		m.scanning = false
 		if msg.err != nil {
@@ -144,13 +207,48 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.errMsg = ""
-		m.toast = fmt.Sprintf("Tarama tamamlandı: %d yeni nitelikli aday", len(msg.report.NewQualified))
+		m.toast = fmt.Sprintf("Tarama tamamlandı: %d yeni nitelikli aday (RPD: %d)", len(msg.report.NewQualified), msg.report.LLMRequests)
 		return m, m.loadReposCmd()
 	case tea.KeyMsg:
+		if m.searching {
+			switch msg.String() {
+			case "ctrl+c":
+				return m, tea.Quit
+			case "enter":
+				m.searching = false
+				m.searchInput.Blur()
+				return m, nil
+			case "esc":
+				m.searching = false
+				m.searchInput.SetValue("")
+				m.searchInput.Blur()
+				m.applySearchFilter()
+				return m, nil
+			default:
+				var cmd tea.Cmd
+				m.searchInput, cmd = m.searchInput.Update(msg)
+				m.applySearchFilter()
+				m.cursor = 0
+				return m, cmd
+			}
+		}
+
 		m.errMsg = ""
 		switch msg.String() {
-		case "ctrl+c", "q", "esc":
+		case "ctrl+c", "q":
 			return m, tea.Quit
+		case "esc":
+			if m.searchInput.Value() != "" {
+				m.searchInput.SetValue("")
+				m.applySearchFilter()
+				m.toast = "Arama filtresi temizlendi"
+				return m, nil
+			}
+			return m, tea.Quit
+		case "/":
+			m.searching = true
+			m.toast = ""
+			return m, m.searchInput.Focus()
 		case "up", "k":
 			if m.cursor > 0 {
 				m.cursor--
@@ -166,10 +264,23 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "s":
 			m.sortIdx = (m.sortIdx + 1) % len(sortModes)
 			m.cursor = 0
+			m.toast = "Sıralama: " + sortModes[m.sortIdx]
 			return m, m.loadReposCmd()
 		case "f":
 			m.radarIdx = (m.radarIdx + 1) % len(m.radarNames)
 			m.cursor = 0
+			return m, m.loadReposCmd()
+		case "m":
+			nextMin := minScores[0]
+			for i, v := range minScores {
+				if v == m.minScore {
+					nextMin = minScores[(i+1)%len(minScores)]
+					break
+				}
+			}
+			m.minScore = nextMin
+			m.cursor = 0
+			m.toast = fmt.Sprintf("Minimum puan barajı: >= %d/10", m.minScore)
 			return m, m.loadReposCmd()
 		case "b":
 			if len(m.repos) > 0 {
@@ -218,7 +329,6 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m ExploreModel) View() string {
 	var b strings.Builder
 
-	// Top bar
 	var tabs []string
 	for i, t := range statusTabs {
 		if i == m.tabIdx {
@@ -231,66 +341,103 @@ func (m ExploreModel) View() string {
 	if m.radarNames[m.radarIdx] != "" {
 		radarLabel = m.radarNames[m.radarIdx]
 	}
+	metaBar := fmt.Sprintf("radar:%s · sort:%s · min:%d+ · (%d)", radarLabel, sortModes[m.sortIdx], m.minScore, len(m.repos))
+	if !m.searching && m.searchInput.Value() != "" {
+		metaBar += fmt.Sprintf(" · ara:%q", m.searchInput.Value())
+	}
 	header := fmt.Sprintf("%s  %s  %s",
 		tuiHeaderStyle.Render("prestar"),
 		strings.Join(tabs, " "),
-		tuiDim.Render(fmt.Sprintf("radar:%s · sort:%s · (%d)", radarLabel, sortModes[m.sortIdx], len(m.repos))),
+		tuiDim.Render(metaBar),
 	)
 	b.WriteString(header + "\n")
 
-	// Split panes
-	totalW := maxInt(60, m.width)
-	leftW := totalW * 42 / 100
+	totalW := maxInt(68, m.width)
+	leftW := totalW * 44 / 100
 	rightW := totalW - leftW - 6
 	paneH := maxInt(12, m.height-6)
 
 	leftContent := m.renderLeftPane(leftW-4, paneH)
-	rightContent := m.renderRightPane(rightW-4)
+	rightContent := m.renderRightPane(rightW - 4)
 
 	leftPane := tuiPaneBorder.Width(leftW).Height(paneH).Render(leftContent)
 	rightPane := tuiPaneBorder.Width(rightW).Height(paneH).Render(rightContent)
 	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, leftPane, rightPane) + "\n")
 
-	// Bottom status/help bar
-	if m.scanning {
-		b.WriteString(m.spinner.View() + " Tarama çalışıyor... ")
+	if m.searching {
+		b.WriteString("/ " + m.searchInput.View() + "  " + tuiDim.Render("(Enter: uygula · Esc: temizle)") + "\n")
+	} else if m.scanning {
+		b.WriteString(m.spinner.View() + " Tarama çalışıyor...\n")
 	} else if m.errMsg != "" {
 		b.WriteString(tuiErrStyle.Render("Hata: "+m.errMsg) + "\n")
 	} else if m.toast != "" {
 		b.WriteString(tuiToastStyle.Render(m.toast) + "\n")
 	}
-	b.WriteString(tuiDim.Render("↑/↓: gezin · o/Enter: aç · b: favori · x: gizle · Tab: sekme · f: radar · s: sırala · r: tara · q: çık"))
+	b.WriteString(tuiDim.Render("↑/↓: gezin · o/Enter: aç · b: favori · x: gizle · /: ara · m: min-puan · Tab: sekme · f: radar · s: sırala · r: tara · q: çık"))
 	return b.String()
+}
+
+func formatScorePill(r store.Repo) string {
+	if r.ScoredAt == nil {
+		return tuiScoreLow.Render("[--]")
+	}
+	raw := fmt.Sprintf("[%2d]", r.LLMScore)
+	switch {
+	case r.LLMScore >= 10:
+		return tuiScore10.Render(raw)
+	case r.LLMScore == 9:
+		return tuiScore9.Render(raw)
+	case r.LLMScore == 8:
+		return tuiScore8.Render(raw)
+	case r.LLMScore == 7:
+		return tuiScore7.Render(raw)
+	default:
+		return tuiScoreLow.Render(raw)
+	}
+}
+
+func formatVelocityTag(vel float64) string {
+	raw := fmt.Sprintf("(+%.1f/g)", vel)
+	if vel >= 10.0 {
+		return tuiVelHot.Render(raw)
+	}
+	return tuiVelNorm.Render(raw)
 }
 
 func (m ExploreModel) renderLeftPane(maxW, maxH int) string {
 	if len(m.repos) == 0 {
-		return tuiDim.Render("Aday bulunamadı.\n'r' tuşuyla tarama başlatabilirsiniz.")
+		if m.searchInput.Value() != "" {
+			return tuiDim.Render(fmt.Sprintf("%q aramasıyla eşleşen aday yok.\nEsc ile filtreyi temizleyebilirsiniz.", m.searchInput.Value()))
+		}
+		return tuiDim.Render(fmt.Sprintf("Aday bulunamadı (min puan: %d+).\n'm' ile barajı düşürebilir veya 'r' ile tarama başlatabilirsiniz.", m.minScore))
 	}
 	start := 0
 	if m.cursor >= maxH {
 		start = m.cursor - maxH + 1
 	}
+
+	// Reserve ~18 runes for prefix + score pill + velocity tag so repo name truncates cleanly without breaking ANSI codes.
+	nameBudget := maxInt(14, maxW-19)
+
 	var lines []string
 	for i := start; i < len(m.repos) && len(lines) < maxH; i++ {
 		r := m.repos[i]
 		mark := " "
 		if r.Status == store.StatusBookmarked {
-			mark = "★"
+			mark = tuiScore9.Render("★")
 		}
-		score := fmt.Sprintf("%2d", r.LLMScore)
-		if r.ScoredAt == nil {
-			score = "--"
+		pill := formatScorePill(r)
+		vel := formatVelocityTag(r.VelocityPerDay)
+
+		name := r.FullName
+		if nameRunes := []rune(name); len(nameRunes) > nameBudget {
+			name = string(nameRunes[:nameBudget-1]) + "…"
 		}
-		line := fmt.Sprintf("%s [%s] %s (+%.1f/g)", mark, score, r.FullName, r.VelocityPerDay)
-		if len([]rune(line)) > maxW && maxW > 3 {
-			runes := []rune(line)
-			line = string(runes[:maxW-1]) + "…"
-		}
+
 		if i == m.cursor {
-			lines = append(lines, tuiActiveItem.Render("> "+line))
+			lines = append(lines, fmt.Sprintf("%s %s %s %s %s", tuiCursorArrow.Render(">"), mark, pill, tuiActiveItem.Render(name), vel))
 		} else {
-			lines = append(lines, "  "+line)
+			lines = append(lines, fmt.Sprintf("  %s %s %s %s", mark, pill, name, vel))
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -301,31 +448,57 @@ func (m ExploreModel) renderRightPane(maxW int) string {
 		return tuiDim.Render("Detayları görmek için bir repo seçin.")
 	}
 	r := m.repos[m.cursor]
+	wrapW := maxInt(32, maxW)
+	wrapStyle := lipgloss.NewStyle().Width(wrapW)
+
 	var b strings.Builder
-	b.WriteString(tuiActiveItem.Render(r.FullName) + "\n")
+	title := r.FullName
+	if r.LLMCategory != "" {
+		title += "  [" + r.LLMCategory + "]"
+	}
+	b.WriteString(tuiActiveItem.Render(title) + "\n")
 	b.WriteString(tuiDim.Render(r.URL) + "\n\n")
 
-	scoreText := fmt.Sprintf("%d/10", r.LLMScore)
-	if r.ScoredAt == nil {
-		scoreText = "no-llm"
+	scoreBadge := formatScorePill(r)
+	lang := r.Language
+	if lang == "" {
+		lang = "-"
 	}
-	b.WriteString(fmt.Sprintf("%s · ★ %d (+%.1f/gün, %s) · %s · %s\n",
-		tuiScoreBadge.Render("Puan: "+scoreText), r.Stars, r.VelocityPerDay, r.VelocitySource, r.Language, r.LicenseSPDX))
-	b.WriteString(fmt.Sprintf("CI: %v · Release/Tag: %v · Good First Issue: %d · Radar: %s\n\n",
-		r.HasCI, r.HasRelease, r.GoodFirstIssues, r.RadarName))
+	lic := r.LicenseSPDX
+	if lic == "" {
+		lic = "-"
+	}
+	b.WriteString(fmt.Sprintf("Puan: %s · ★ %d %s (%s) · %s · %s\n",
+		scoreBadge, r.Stars, formatVelocityTag(r.VelocityPerDay), r.VelocitySource, lang, lic))
+
+	var sigs []string
+	if r.HasCI {
+		sigs = append(sigs, tuiBadgeOK.Render("✓ CI"))
+	} else {
+		sigs = append(sigs, tuiDim.Render("· CI yok"))
+	}
+	if r.HasRelease {
+		sigs = append(sigs, tuiBadgeOK.Render("✓ Release/Tag"))
+	} else {
+		sigs = append(sigs, tuiDim.Render("· Release yok"))
+	}
+	if r.GoodFirstIssues > 0 {
+		sigs = append(sigs, tuiBadgeGFI.Render(fmt.Sprintf("★ GFI: %d", r.GoodFirstIssues)))
+	}
+	sigs = append(sigs, tuiDim.Render("radar:"+r.RadarName))
+	b.WriteString(strings.Join(sigs, "  ") + "\n\n")
 
 	if r.LLMSummary != "" {
-		b.WriteString("Özet:\n" + r.LLMSummary + "\n\n")
+		b.WriteString(tuiSectionHead.Render("Özet:") + "\n" + wrapStyle.Render(r.LLMSummary) + "\n\n")
 	} else if r.Description != "" {
-		b.WriteString("Açıklama:\n" + r.Description + "\n\n")
+		b.WriteString(tuiSectionHead.Render("Açıklama:") + "\n" + wrapStyle.Render(r.Description) + "\n\n")
 	}
 	if r.LLMWhyNotable != "" {
-		b.WriteString("Neden Önemli:\n" + r.LLMWhyNotable + "\n\n")
+		b.WriteString(tuiSectionHead.Render("Neden Önemli:") + "\n" + wrapStyle.Render(r.LLMWhyNotable) + "\n\n")
 	}
 	if len(r.LLMTags) > 0 {
 		b.WriteString(tuiDim.Render("Etiketler: " + strings.Join(r.LLMTags, ", ")))
 	}
-	_ = maxW
 	return b.String()
 }
 

@@ -49,6 +49,24 @@ func TestBuildSearchQueries(t *testing.T) {
 	if len(qEmpty) != 1 || !strings.Contains(qEmpty[0], "sort:updated-desc") {
 		t.Fatalf("expected sort:updated-desc, got %v", qEmpty)
 	}
+
+	// ExcludeKeywords respects 5-boolean-operator budget (3 OR + 2 NOT = 5 max per chunk).
+	withNot := config.RadarConfig{
+		Keywords:        []string{"database", "proxy", "compiler", "kernel", "runtime", "storage"},
+		ExcludeKeywords: []string{"mcp", "agent", "claude"},
+		Languages:       []string{"Go", "Rust"},
+		SearchSort:      "stars",
+	}
+	qNot := BuildSearchQueries(withNot, now)
+	if len(qNot) != 2 {
+		t.Fatalf("expected 2 chunks for 6 keywords + 2 NOTs, got %d: %v", len(qNot), qNot)
+	}
+	if !strings.Contains(qNot[0], "(database OR proxy OR compiler OR kernel) NOT mcp NOT agent sort:stars-desc") {
+		t.Fatalf("unexpected chunk 0 with NOT budget: %q", qNot[0])
+	}
+	if !strings.Contains(qNot[1], "(runtime OR storage) NOT mcp NOT agent sort:stars-desc") {
+		t.Fatalf("unexpected chunk 1 with NOT budget: %q", qNot[1])
+	}
 }
 
 func TestSearchRadarParsesGraphQLResponse(t *testing.T) {

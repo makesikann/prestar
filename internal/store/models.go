@@ -13,6 +13,7 @@ const (
 	VelocitySourceAge      = "age"
 	VelocitySourceSnapshot = "snapshot"
 
+	SortByBalanced = "balanced"
 	SortByRank     = "rank"
 	SortByScore    = "score"
 	SortByVelocity = "velocity"
@@ -36,6 +37,7 @@ type Repo struct {
 	GoodFirstIssues  int        `json:"good_first_issues"`
 	HelpWantedIssues int        `json:"help_wanted_issues"`
 	Topics           []string   `json:"topics"`
+	ReadmeExcerpt    string     `json:"-"`
 	RepoCreatedAt    time.Time  `json:"repo_created_at"`
 	RepoPushedAt     time.Time  `json:"repo_pushed_at"`
 	RadarName        string     `json:"radar_name"`
@@ -69,6 +71,7 @@ type RepoSeenUpdate struct {
 	GoodFirstIssues  int
 	HelpWantedIssues int
 	Topics           []string
+	ReadmeExcerpt    string
 	RepoPushedAt     time.Time
 	VelocityPerDay   float64
 	VelocitySource   string

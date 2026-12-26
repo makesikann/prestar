@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -211,6 +212,100 @@ func (c *Client) SearchRadar(ctx context.Context, radar config.RadarConfig, now 
 		}
 	}
 	return out, nil
+}
+
+// FetchReadmes fetches README text in aliased GraphQL batches of 15 repositories per request.
+func (c *Client) FetchReadmes(ctx context.Context, fullNames []string) (map[string]string, error) {
+	if strings.TrimSpace(c.Token) == "" {
+		return nil, fmt.Errorf("GitHub token bulunamadı")
+	}
+	result := make(map[string]string, len(fullNames))
+	if len(fullNames) == 0 {
+		return result, nil
+	}
+
+	endpoint := c.Endpoint
+	if endpoint == "" {
+		endpoint = defaultEndpoint
+	}
+	httpClient := c.HTTPClient
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 30 * time.Second}
+	}
+
+	for i := 0; i < len(fullNames); i += defaultPageSize {
+		end := i + defaultPageSize
+		if end > len(fullNames) {
+			end = len(fullNames)
+		}
+		chunk := fullNames[i:end]
+
+		var sb strings.Builder
+		sb.WriteString("query FetchReadmes {\n")
+		validAliases := 0
+		for idx, fn := range chunk {
+			parts := strings.SplitN(strings.TrimSpace(fn), "/", 2)
+			if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+				continue
+			}
+			validAliases++
+			fmt.Fprintf(&sb, `  r%d: repository(owner: %s, name: %s) {
+    nameWithOwner
+    readmeMD: object(expression: "HEAD:README.md") { ... on Blob { text isBinary } }
+    readmeLower: object(expression: "HEAD:readme.md") { ... on Blob { text isBinary } }
+  }
+`, idx, strconv.Quote(parts[0]), strconv.Quote(parts[1]))
+		}
+		sb.WriteString("}\n")
+		if validAliases == 0 {
+			continue
+		}
+
+		bodyBytes, err := json.Marshal(map[string]any{"query": sb.String()})
+		if err != nil {
+			return nil, err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", "prestar-cli")
+
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("fetch readmes request failed: %w", err)
+		}
+		raw, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if readErr != nil {
+			return nil, readErr
+		}
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("fetch readmes HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		}
+
+		var parsed struct {
+			Data map[string]*struct {
+				NameWithOwner string    `json:"nameWithOwner"`
+				ReadmeMD      *blobNode `json:"readmeMD"`
+				ReadmeLower   *blobNode `json:"readmeLower"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(raw, &parsed); err != nil {
+			return nil, fmt.Errorf("decode fetch readmes: %w", err)
+		}
+		for _, node := range parsed.Data {
+			if node == nil || node.NameWithOwner == "" {
+				continue
+			}
+			if txt := firstTextBlob(node.ReadmeMD, node.ReadmeLower); txt != "" {
+				result[node.NameWithOwner] = txt
+			}
+		}
+	}
+	return result, nil
 }
 
 func (c *Client) execSearch(ctx context.Context, query string, first int, after *string) (*graphQLResponse, error) {

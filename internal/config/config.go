@@ -23,11 +23,14 @@ type Config struct {
 	Radars      map[string]RadarConfig `toml:"radars"`
 }
 
-// LLMConfig configures the scoring provider and concurrency.
+// LLMConfig configures the scoring provider, RPD batching, and concurrency.
 type LLMConfig struct {
 	Provider        string `toml:"provider"`
 	Model           string `toml:"model"`
 	Concurrency     int    `toml:"concurrency"`
+	BatchSize       int    `toml:"batch_size"`
+	MaxReposPerScan int    `toml:"max_repos_per_scan"`
+	RequestDelayMs  int    `toml:"request_delay_ms"`
 	GeminiAPIKey    string `toml:"gemini_api_key"`
 	OpenAIAPIKey    string `toml:"openai_api_key"`
 	OpenAIBaseURL   string `toml:"openai_base_url"`
@@ -50,6 +53,7 @@ type RadarConfig struct {
 	Enabled           bool     `toml:"enabled"`
 	Description       string   `toml:"description"`
 	Keywords          []string `toml:"keywords"`
+	ExcludeKeywords   []string `toml:"exclude_keywords,omitempty"`
 	Topics            []string `toml:"topics,omitempty"`
 	Languages         []string `toml:"languages"`
 	Stars             string   `toml:"stars"`
@@ -57,6 +61,7 @@ type RadarConfig struct {
 	CreatedWithinDays int      `toml:"created_within_days,omitempty"`
 	GoodFirstIssues   bool     `toml:"good_first_issues,omitempty"`
 	HelpWantedIssues  bool     `toml:"help_wanted_issues,omitempty"`
+	SearchSort        string   `toml:"search_sort,omitempty"`
 	BatchSize         int      `toml:"batch_size"`
 	Prompt            string   `toml:"prompt"`
 
@@ -122,16 +127,19 @@ func baseDefaults() *Config {
 	return &Config{
 		Language: "turkish",
 		LLM: LLMConfig{
-			Provider:       "gemini",
-			Model:          "gemini-2.5-flash",
-			Concurrency:    4,
-			OpenAIBaseURL:  "https://api.openai.com/v1",
-			OllamaEndpoint: "http://localhost:11434/v1",
+			Provider:        "gemini",
+			Model:           "gemini-2.5-flash",
+			Concurrency:     2,
+			BatchSize:       8,
+			MaxReposPerScan: 48,
+			RequestDelayMs:  500,
+			OpenAIBaseURL:   "https://api.openai.com/v1",
+			OllamaEndpoint:  "http://localhost:11434/v1",
 		},
 		Defaults: DefaultsConfig{
 			MinScore:           7,
 			MinReadmeChars:     250,
-			ReadmeMaxChars:     4000,
+			ReadmeMaxChars:     2400,
 			RequireLicense:     true,
 			RequireCIOrRelease: true,
 		},
@@ -231,7 +239,18 @@ func Load(explicitPath string) (*Config, string, bool, error) {
 		cfg.Radars = map[string]RadarConfig{}
 	}
 	if cfg.LLM.Concurrency <= 0 {
-		cfg.LLM.Concurrency = 4
+		cfg.LLM.Concurrency = 2
+	}
+	if cfg.LLM.BatchSize <= 0 {
+		cfg.LLM.BatchSize = 8
+	} else if cfg.LLM.BatchSize > 15 {
+		cfg.LLM.BatchSize = 15
+	}
+	if cfg.LLM.MaxReposPerScan < 0 {
+		cfg.LLM.MaxReposPerScan = 48
+	}
+	if cfg.LLM.RequestDelayMs < 0 {
+		cfg.LLM.RequestDelayMs = 500
 	}
 	if cfg.Defaults.MinScore <= 0 {
 		cfg.Defaults.MinScore = 7
@@ -240,7 +259,7 @@ func Load(explicitPath string) (*Config, string, bool, error) {
 		cfg.Defaults.MinReadmeChars = 250
 	}
 	if cfg.Defaults.ReadmeMaxChars <= 0 {
-		cfg.Defaults.ReadmeMaxChars = 4000
+		cfg.Defaults.ReadmeMaxChars = 2400
 	}
 	return cfg, path, true, nil
 }
@@ -386,6 +405,24 @@ func (c *Config) SetValue(key, value string) error {
 			return fmt.Errorf("concurrency must be an integer between 1 and 32")
 		}
 		c.LLM.Concurrency = n
+	case "llm-batch-size", "llm_batch_size", "batch-size", "batch_size":
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 15 {
+			return fmt.Errorf("llm-batch-size must be an integer between 1 and 15")
+		}
+		c.LLM.BatchSize = n
+	case "max-repos-per-scan", "max_repos_per_scan":
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 500 {
+			return fmt.Errorf("max-repos-per-scan must be an integer between 0 and 500")
+		}
+		c.LLM.MaxReposPerScan = n
+	case "request-delay-ms", "request_delay_ms":
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 60000 {
+			return fmt.Errorf("request-delay-ms must be an integer between 0 and 60000")
+		}
+		c.LLM.RequestDelayMs = n
 	case "api-key", "gemini-api-key", "gemini_api_key":
 		c.LLM.GeminiAPIKey = v
 	case "openai-api-key", "openai_api_key":
@@ -432,4 +469,33 @@ func (c *Config) SetValue(key, value string) error {
 		return fmt.Errorf("unknown config key %q", key)
 	}
 	return nil
+}
+
+// SyncPresets merges the 6 built-in balanced radar presets into the config.
+// When replace is true, existing preset entries are overwritten with latest defaults
+// and legacy v0.1 starter presets (early-ai-cli, devtools-watch) are removed.
+func (c *Config) SyncPresets(replace bool) (added, updated, removed []string) {
+	if c.Radars == nil {
+		c.Radars = map[string]RadarConfig{}
+	}
+	presets := Presets()
+	for _, name := range PresetOrder() {
+		preset := presets[name]
+		if _, exists := c.Radars[name]; !exists {
+			c.Radars[name] = preset
+			added = append(added, name)
+		} else if replace {
+			c.Radars[name] = preset
+			updated = append(updated, name)
+		}
+	}
+	if replace {
+		for _, legacy := range LegacyPresetNames() {
+			if _, exists := c.Radars[legacy]; exists {
+				delete(c.Radars, legacy)
+				removed = append(removed, legacy)
+			}
+		}
+	}
+	return added, updated, removed
 }

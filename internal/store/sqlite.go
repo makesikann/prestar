@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS repos (
     good_first_issues INTEGER NOT NULL DEFAULT 0,
     help_wanted_issues INTEGER NOT NULL DEFAULT 0,
     topics_json TEXT NOT NULL DEFAULT '[]',
+    readme_excerpt TEXT NOT NULL DEFAULT '',
     repo_created_at DATETIME NOT NULL,
     repo_pushed_at DATETIME NOT NULL,
     radar_name TEXT NOT NULL,
@@ -101,8 +102,37 @@ func Open(dbPath string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("init schema: %w", err)
 	}
+	if err := ensureColumn(db, "repos", "readme_excerpt", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 
 	return &Store{db: db}, nil
+}
+
+func ensureColumn(db *sql.DB, table, column, def string) error {
+	rows, err := db.Query(fmt.Sprintf("PRAGMA table_info(%s);", table))
+	if err != nil {
+		return fmt.Errorf("pragma table_info(%s): %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var cid, notNull, pk int
+		var name, colType string
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
+			return err
+		}
+		if strings.EqualFold(name, column) {
+			return nil
+		}
+	}
+	_, err = db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s;", table, column, def))
+	if err != nil {
+		return fmt.Errorf("alter table %s add column %s: %w", table, column, err)
+	}
+	return nil
 }
 
 // Close closes the underlying database connection.
@@ -118,7 +148,7 @@ func (s *Store) GetRepo(ctx context.Context, fullName string) (*Repo, error) {
 	const q = `
 SELECT full_name, github_id, url, description, language, license_spdx,
        has_ci, has_release, stars, forks, open_issues, good_first_issues, help_wanted_issues,
-       topics_json, repo_created_at, repo_pushed_at, radar_name,
+       topics_json, readme_excerpt, repo_created_at, repo_pushed_at, radar_name,
        llm_score, llm_category, llm_summary, llm_why_notable, llm_tags_json,
        is_noise, status, velocity_per_day, velocity_source,
        first_seen_at, last_seen_at, scored_at
@@ -224,16 +254,16 @@ func (s *Store) SaveNewRepo(ctx context.Context, r *Repo) error {
 INSERT OR REPLACE INTO repos (
     full_name, github_id, url, description, language, license_spdx,
     has_ci, has_release, stars, forks, open_issues, good_first_issues, help_wanted_issues,
-    topics_json, repo_created_at, repo_pushed_at, radar_name,
+    topics_json, readme_excerpt, repo_created_at, repo_pushed_at, radar_name,
     llm_score, llm_category, llm_summary, llm_why_notable, llm_tags_json,
     is_noise, status, velocity_per_day, velocity_source,
     first_seen_at, last_seen_at, scored_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	_, err = tx.ExecContext(ctx, insertRepo,
 		r.FullName, r.GitHubID, r.URL, r.Description, r.Language, r.LicenseSPDX,
 		boolToInt(r.HasCI), boolToInt(r.HasRelease), r.Stars, r.Forks, r.OpenIssues, r.GoodFirstIssues, r.HelpWantedIssues,
-		string(topicsJSON), formatTime(r.RepoCreatedAt), formatTime(r.RepoPushedAt), r.RadarName,
+		string(topicsJSON), r.ReadmeExcerpt, formatTime(r.RepoCreatedAt), formatTime(r.RepoPushedAt), r.RadarName,
 		r.LLMScore, r.LLMCategory, r.LLMSummary, r.LLMWhyNotable, string(tagsJSON),
 		boolToInt(r.IsNoise), r.Status, r.VelocityPerDay, r.VelocitySource,
 		formatTime(r.FirstSeenAt), formatTime(r.LastSeenAt), scoredAt,
@@ -285,6 +315,7 @@ UPDATE repos SET
     good_first_issues = ?,
     help_wanted_issues = ?,
     topics_json = ?,
+    readme_excerpt = CASE WHEN ? != '' THEN ? ELSE readme_excerpt END,
     repo_pushed_at = ?,
     velocity_per_day = ?,
     velocity_source = ?,
@@ -295,7 +326,7 @@ WHERE full_name = ?`
 		u.URL, u.Description, u.Language, u.LicenseSPDX,
 		boolToInt(u.HasCI), boolToInt(u.HasRelease), u.Stars, u.Forks,
 		u.OpenIssues, u.GoodFirstIssues, u.HelpWantedIssues,
-		string(topicsJSON), formatTime(u.RepoPushedAt),
+		string(topicsJSON), u.ReadmeExcerpt, u.ReadmeExcerpt, formatTime(u.RepoPushedAt),
 		u.VelocityPerDay, u.VelocitySource, formatTime(seenAt),
 		u.FullName,
 	)
@@ -429,7 +460,7 @@ func (s *Store) ListRepos(ctx context.Context, f ListFilter) ([]Repo, error) {
 	q := `
 SELECT full_name, github_id, url, description, language, license_spdx,
        has_ci, has_release, stars, forks, open_issues, good_first_issues, help_wanted_issues,
-       topics_json, repo_created_at, repo_pushed_at, radar_name,
+       topics_json, readme_excerpt, repo_created_at, repo_pushed_at, radar_name,
        llm_score, llm_category, llm_summary, llm_why_notable, llm_tags_json,
        is_noise, status, velocity_per_day, velocity_source,
        first_seen_at, last_seen_at, scored_at
@@ -458,46 +489,151 @@ FROM repos`
 	}
 
 	sortBy := strings.ToLower(strings.TrimSpace(f.SortBy))
-	sort.SliceStable(repos, func(i, j int) bool {
-		a, b := repos[i], repos[j]
-		switch sortBy {
-		case SortByScore:
-			if a.LLMScore != b.LLMScore {
-				return a.LLMScore > b.LLMScore
+	if sortBy == SortByBalanced {
+		// Sort by RankScore first, then apply per-radar positional penalty (-8.0 per slot)
+		// so top champions across all engineering verticals interleave fairly even across velocity gaps.
+		sort.SliceStable(repos, func(i, j int) bool {
+			if repos[i].RankScore != repos[j].RankScore {
+				return repos[i].RankScore > repos[j].RankScore
 			}
-			if a.VelocityPerDay != b.VelocityPerDay {
-				return a.VelocityPerDay > b.VelocityPerDay
+			if repos[i].Stars != repos[j].Stars {
+				return repos[i].Stars > repos[j].Stars
 			}
-		case SortByVelocity:
-			if a.VelocityPerDay != b.VelocityPerDay {
-				return a.VelocityPerDay > b.VelocityPerDay
-			}
-			if a.LLMScore != b.LLMScore {
-				return a.LLMScore > b.LLMScore
-			}
-		case SortByStars:
-			if a.Stars != b.Stars {
-				return a.Stars > b.Stars
-			}
-		case SortByRecent:
-			if !a.FirstSeenAt.Equal(b.FirstSeenAt) {
-				return a.FirstSeenAt.After(b.FirstSeenAt)
-			}
-		default: // SortByRank
-			if a.RankScore != b.RankScore {
-				return a.RankScore > b.RankScore
-			}
-			if a.Stars != b.Stars {
-				return a.Stars > b.Stars
-			}
+			return repos[i].FullName < repos[j].FullName
+		})
+		radarPos := make(map[string]int)
+		balScores := make(map[string]float64, len(repos))
+		for _, r := range repos {
+			pos := radarPos[r.RadarName]
+			radarPos[r.RadarName] = pos + 1
+			balScores[r.FullName] = r.RankScore - float64(pos)*8.0
 		}
-		return a.FullName < b.FullName
-	})
+		sort.SliceStable(repos, func(i, j int) bool {
+			bi, bj := balScores[repos[i].FullName], balScores[repos[j].FullName]
+			if bi != bj {
+				return bi > bj
+			}
+			if repos[i].RankScore != repos[j].RankScore {
+				return repos[i].RankScore > repos[j].RankScore
+			}
+			return repos[i].FullName < repos[j].FullName
+		})
+	} else {
+		sort.SliceStable(repos, func(i, j int) bool {
+			a, b := repos[i], repos[j]
+			switch sortBy {
+			case SortByScore:
+				if a.LLMScore != b.LLMScore {
+					return a.LLMScore > b.LLMScore
+				}
+				if a.VelocityPerDay != b.VelocityPerDay {
+					return a.VelocityPerDay > b.VelocityPerDay
+				}
+			case SortByVelocity:
+				if a.VelocityPerDay != b.VelocityPerDay {
+					return a.VelocityPerDay > b.VelocityPerDay
+				}
+				if a.LLMScore != b.LLMScore {
+					return a.LLMScore > b.LLMScore
+				}
+			case SortByStars:
+				if a.Stars != b.Stars {
+					return a.Stars > b.Stars
+				}
+			case SortByRecent:
+				if !a.FirstSeenAt.Equal(b.FirstSeenAt) {
+					return a.FirstSeenAt.After(b.FirstSeenAt)
+				}
+			default: // SortByRank
+				if a.RankScore != b.RankScore {
+					return a.RankScore > b.RankScore
+				}
+				if a.Stars != b.Stars {
+					return a.Stars > b.Stars
+				}
+			}
+			return a.FullName < b.FullName
+		})
+	}
 
 	if f.Limit > 0 && len(repos) > f.Limit {
 		repos = repos[:f.Limit]
 	}
 	return repos, nil
+}
+
+// UpdateReadmeExcerpt caches a sanitized README excerpt for an existing repository.
+func (s *Store) UpdateReadmeExcerpt(ctx context.Context, fullName, excerpt string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE repos SET readme_excerpt = ? WHERE full_name = ?`, excerpt, fullName)
+	if err != nil {
+		return fmt.Errorf("update readme_excerpt %q: %w", fullName, err)
+	}
+	return nil
+}
+
+// ListReposForRescore returns stored non-dismissed repositories ordered by velocity for rescoring.
+func (s *Store) ListReposForRescore(ctx context.Context, radarName string, includeDismissed bool, limit int) ([]Repo, error) {
+	var where []string
+	var args []any
+	if strings.TrimSpace(radarName) != "" {
+		where = append(where, "radar_name = ?")
+		args = append(args, strings.TrimSpace(radarName))
+	}
+	if !includeDismissed {
+		where = append(where, "status != ?")
+		args = append(args, StatusDismissed)
+	}
+	q := `
+SELECT full_name, github_id, url, description, language, license_spdx,
+       has_ci, has_release, stars, forks, open_issues, good_first_issues, help_wanted_issues,
+       topics_json, readme_excerpt, repo_created_at, repo_pushed_at, radar_name,
+       llm_score, llm_category, llm_summary, llm_why_notable, llm_tags_json,
+       is_noise, status, velocity_per_day, velocity_source,
+       first_seen_at, last_seen_at, scored_at
+FROM repos`
+	if len(where) > 0 {
+		q += " WHERE " + strings.Join(where, " AND ")
+	}
+	q += " ORDER BY velocity_per_day DESC, stars DESC"
+	if limit > 0 {
+		q += fmt.Sprintf(" LIMIT %d", limit)
+	}
+
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list repos for rescore: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []Repo
+	for rows.Next() {
+		r, err := scanRepo(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan repo for rescore: %w", err)
+		}
+		r.RankScore = ComputeRankScore(r.LLMScore, r.VelocityPerDay)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// DistinctRadars returns sorted distinct radar_name values stored in SQLite.
+func (s *Store) DistinctRadars(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT radar_name FROM repos WHERE radar_name != '' ORDER BY radar_name ASC`)
+	if err != nil {
+		return nil, fmt.Errorf("distinct radars: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
 }
 
 // GetStats returns aggregate repository counts by triage status.
@@ -531,7 +667,7 @@ func scanRepo(sc scanner) (Repo, error) {
 	err := sc.Scan(
 		&r.FullName, &r.GitHubID, &r.URL, &r.Description, &r.Language, &r.LicenseSPDX,
 		&hasCI, &hasRelease, &r.Stars, &r.Forks, &r.OpenIssues, &r.GoodFirstIssues, &r.HelpWantedIssues,
-		&topicsJSON, &createdStr, &pushedStr, &r.RadarName,
+		&topicsJSON, &r.ReadmeExcerpt, &createdStr, &pushedStr, &r.RadarName,
 		&r.LLMScore, &r.LLMCategory, &r.LLMSummary, &r.LLMWhyNotable, &tagsJSON,
 		&isNoise, &r.Status, &r.VelocityPerDay, &r.VelocitySource,
 		&firstSeenStr, &lastSeenStr, &scoredAtStr,

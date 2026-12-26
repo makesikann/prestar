@@ -221,3 +221,30 @@ func TestListReposFiltersSortingAndStats(t *testing.T) {
 		t.Fatalf("unexpected stats: %+v", stats)
 	}
 }
+
+func TestSortByBalancedInterleavesRadars(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	items := []*Repo{
+		{FullName: "ai/one", GitHubID: 10, URL: "https://github.com/ai/one", RepoCreatedAt: now, RepoPushedAt: now, RadarName: "early-ai", LLMScore: 8, VelocityPerDay: 12.0, Status: StatusNew, FirstSeenAt: now, LastSeenAt: now, ScoredAt: &now},
+		{FullName: "ai/two", GitHubID: 11, URL: "https://github.com/ai/two", RepoCreatedAt: now, RepoPushedAt: now, RadarName: "early-ai", LLMScore: 8, VelocityPerDay: 11.0, Status: StatusNew, FirstSeenAt: now, LastSeenAt: now, ScoredAt: &now},
+		{FullName: "ai/three", GitHubID: 12, URL: "https://github.com/ai/three", RepoCreatedAt: now, RepoPushedAt: now, RadarName: "early-ai", LLMScore: 8, VelocityPerDay: 10.0, Status: StatusNew, FirstSeenAt: now, LastSeenAt: now, ScoredAt: &now},
+		{FullName: "sys/kernel", GitHubID: 13, URL: "https://github.com/sys/kernel", RepoCreatedAt: now, RepoPushedAt: now, RadarName: "systems-infra", LLMScore: 8, VelocityPerDay: 9.0, Status: StatusNew, FirstSeenAt: now, LastSeenAt: now, ScoredAt: &now},
+	}
+	for _, r := range items {
+		if err := st.SaveNewRepo(ctx, r); err != nil {
+			t.Fatalf("SaveNewRepo: %v", err)
+		}
+	}
+
+	got, err := st.ListRepos(ctx, ListFilter{SortBy: SortByBalanced})
+	if err != nil || len(got) != 4 {
+		t.Fatalf("ListRepos balanced: len=%d err=%v", len(got), err)
+	}
+	// Under pure rank, sys/kernel would be 4th; under balanced diversity, sys/kernel (#1 of systems-infra) rises to 2nd!
+	if got[0].FullName != "ai/one" || got[1].FullName != "sys/kernel" {
+		t.Fatalf("expected [ai/one, sys/kernel, ...], got [%s, %s, %s, %s]", got[0].FullName, got[1].FullName, got[2].FullName, got[3].FullName)
+	}
+}

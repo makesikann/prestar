@@ -3,6 +3,7 @@ package filter
 import (
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/makesikann/prestar/internal/config"
 	"github.com/makesikann/prestar/internal/github"
@@ -14,6 +15,7 @@ type RejectReason string
 const (
 	ReasonNone               RejectReason = ""
 	ReasonForkOrArchived     RejectReason = "fork_or_archived"
+	ReasonExcludedKeyword    RejectReason = "excluded_keyword"
 	ReasonMissingLicense     RejectReason = "missing_license"
 	ReasonMissingCIOrRelease RejectReason = "missing_ci_or_release"
 	ReasonShortReadme        RejectReason = "short_readme"
@@ -25,6 +27,7 @@ type Rules struct {
 	ReadmeMaxChars     int
 	RequireLicense     bool
 	RequireCIOrRelease bool
+	ExcludeKeywords    []string
 }
 
 // RulesForRadar resolves effective filter rules for a radar profile.
@@ -34,6 +37,7 @@ func RulesForRadar(r config.RadarConfig, d config.DefaultsConfig) Rules {
 		ReadmeMaxChars:     r.EffectiveReadmeMaxChars(d),
 		RequireLicense:     r.EffectiveRequireLicense(d),
 		RequireCIOrRelease: r.EffectiveRequireCIOrRelease(d),
+		ExcludeKeywords:    r.ExcludeKeywords,
 	}
 }
 
@@ -47,12 +51,13 @@ type Decision struct {
 
 // FilterStats tracks pre-LLM filter pass/reject counts.
 type FilterStats struct {
-	Evaluated              int
-	Passed                 int
-	RejectedForkOrArchived int
-	RejectedNoLicense      int
-	RejectedNoCIOrRelease  int
-	RejectedShortReadme    int
+	Evaluated               int
+	Passed                  int
+	RejectedForkOrArchived  int
+	RejectedExcludedKeyword int
+	RejectedNoLicense       int
+	RejectedNoCIOrRelease   int
+	RejectedShortReadme     int
 }
 
 // Record updates aggregate filter counters from a Decision.
@@ -65,6 +70,8 @@ func (s *FilterStats) Record(d Decision) {
 	switch d.Reason {
 	case ReasonForkOrArchived:
 		s.RejectedForkOrArchived++
+	case ReasonExcludedKeyword:
+		s.RejectedExcludedKeyword++
 	case ReasonMissingLicense:
 		s.RejectedNoLicense++
 	case ReasonMissingCIOrRelease:
@@ -102,6 +109,10 @@ func Evaluate(repo github.CandidateRepo, rules Rules) Decision {
 		return Decision{Passed: false, Reason: ReasonForkOrArchived}
 	}
 
+	if len(rules.ExcludeKeywords) > 0 && matchesExcludedKeyword(repo, rules.ExcludeKeywords) {
+		return Decision{Passed: false, Reason: ReasonExcludedKeyword}
+	}
+
 	if rules.RequireLicense {
 		spdx := strings.TrimSpace(repo.LicenseSPDX)
 		if spdx == "" || strings.EqualFold(spdx, "NOASSERTION") {
@@ -130,4 +141,54 @@ func Evaluate(repo github.CandidateRepo, rules Rules) Decision {
 		CleanedReadme: cleaned,
 		ReadmeRunes:   runeCount,
 	}
+}
+
+func matchesExcludedKeyword(repo github.CandidateRepo, excluded []string) bool {
+	haystack := strings.ToLower(repo.FullName + " " + repo.Description + " " + strings.Join(repo.Topics, " "))
+	// Prevent HTTP "User-Agent" header mentions from triggering excluded keyword "agent".
+	sanitizedForAgent := strings.ReplaceAll(strings.ReplaceAll(haystack, "user-agent", " "), "user agent", " ")
+
+	for _, raw := range excluded {
+		kw := strings.ToLower(strings.TrimSpace(raw))
+		if kw == "" {
+			continue
+		}
+		target := haystack
+		if kw == "agent" {
+			target = sanitizedForAgent
+		}
+		if containsWordToken(target, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// containsWordToken checks if kw appears bounded by non-alphanumeric delimiters
+// (e.g. "playwright-mcp", "ai agent", "mcp/server" match, while "strcmp" does not match "mcp").
+func containsWordToken(text, kw string) bool {
+	if kw == "" || len(text) < len(kw) {
+		return false
+	}
+	start := 0
+	for {
+		idx := strings.Index(text[start:], kw)
+		if idx < 0 {
+			return false
+		}
+		pos := start + idx
+		end := pos + len(kw)
+
+		leftOK := pos == 0 || !isAlphaNumByte(text[pos-1])
+		rightOK := end == len(text) || !isAlphaNumByte(text[end])
+		if leftOK && rightOK {
+			return true
+		}
+		start = pos + 1
+	}
+}
+
+func isAlphaNumByte(b byte) bool {
+	r := rune(b)
+	return unicode.IsLetter(r) || unicode.IsDigit(r)
 }

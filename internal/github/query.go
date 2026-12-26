@@ -8,10 +8,13 @@ import (
 	"github.com/makesikann/prestar/internal/config"
 )
 
-const maxORTermsPerQuery = 6 // GitHub Search allows at most 5 OR operators per query.
+const (
+	maxBooleanOperators = 5 // GitHub Search silently returns 0 results if (ORs + NOTs) > 5.
+	maxServerNotTerms   = 2 // Inject up to 2 top NOT terms in GraphQL; Go filter enforces all.
+)
 
 // BuildSearchQueries builds one or more GitHub search query strings for a radar.
-// If keywords+topics exceed 6 terms, they are chunked to stay within GitHub's 5-OR limit.
+// It strictly respects GitHub's 5-boolean-operator budget across OR and NOT operators.
 func BuildSearchQueries(r config.RadarConfig, now time.Time) []string {
 	var base []string
 	base = append(base, "fork:false", "archived:false")
@@ -54,37 +57,90 @@ func BuildSearchQueries(r config.RadarConfig, now time.Time) []string {
 		}
 	}
 	for _, kw := range r.Keywords {
-		k := strings.TrimSpace(kw)
-		if k == "" {
-			continue
-		}
-		if strings.ContainsAny(k, " \t") {
-			terms = append(terms, fmt.Sprintf(`"%s"`, k))
-		} else {
+		k := formatTerm(kw)
+		if k != "" {
 			terms = append(terms, k)
 		}
 	}
 
+	sortQual := resolveSortQualifier(r.SearchSort, len(terms) == 0)
 	baseStr := strings.Join(base, " ")
+
 	if len(terms) == 0 {
-		return []string{baseStr + " sort:updated-desc"}
+		if sortQual != "" {
+			return []string{baseStr + " " + sortQual}
+		}
+		return []string{baseStr}
 	}
-	if len(terms) == 1 {
-		return []string{baseStr + " " + terms[0]}
+
+	// Only attach server-side NOT terms when at least one positive term exists.
+	var notParts []string
+	for _, ex := range r.ExcludeKeywords {
+		if len(notParts) >= maxServerNotTerms {
+			break
+		}
+		formatted := formatTerm(ex)
+		if formatted != "" {
+			notParts = append(notParts, "NOT "+formatted)
+		}
+	}
+	notSuffix := ""
+	if len(notParts) > 0 {
+		notSuffix = " " + strings.Join(notParts, " ")
+	}
+	sortSuffix := ""
+	if sortQual != "" {
+		sortSuffix = " " + sortQual
+	}
+
+	// Remaining OR operators allowed per query chunk = 5 - len(notParts).
+	// N positive terms require (N - 1) OR operators, so maxChunkTerms = (5 - len(notParts)) + 1.
+	maxChunkTerms := (maxBooleanOperators - len(notParts)) + 1
+	if maxChunkTerms < 1 {
+		maxChunkTerms = 1
 	}
 
 	var queries []string
-	for i := 0; i < len(terms); i += maxORTermsPerQuery {
-		end := i + maxORTermsPerQuery
+	for i := 0; i < len(terms); i += maxChunkTerms {
+		end := i + maxChunkTerms
 		if end > len(terms) {
 			end = len(terms)
 		}
 		chunk := terms[i:end]
+		var termExpr string
 		if len(chunk) == 1 {
-			queries = append(queries, baseStr+" "+chunk[0])
+			termExpr = chunk[0]
 		} else {
-			queries = append(queries, baseStr+" ("+strings.Join(chunk, " OR ")+")")
+			termExpr = "(" + strings.Join(chunk, " OR ") + ")"
 		}
+		queries = append(queries, baseStr+" "+termExpr+notSuffix+sortSuffix)
 	}
 	return queries
+}
+
+func formatTerm(raw string) string {
+	k := strings.TrimSpace(raw)
+	if k == "" {
+		return ""
+	}
+	if strings.ContainsAny(k, " \t") {
+		return fmt.Sprintf(`"%s"`, k)
+	}
+	return k
+}
+
+func resolveSortQualifier(searchSort string, noPositiveTerms bool) string {
+	switch strings.ToLower(strings.TrimSpace(searchSort)) {
+	case "stars", "stars-desc":
+		return "sort:stars-desc"
+	case "updated", "updated-desc":
+		return "sort:updated-desc"
+	case "best-match", "relevance":
+		return ""
+	default:
+		if noPositiveTerms {
+			return "sort:updated-desc"
+		}
+		return ""
+	}
 }

@@ -48,10 +48,14 @@ func newScanCmd() *cobra.Command {
 			}
 
 			for _, rr := range rep.Radars {
-				fmt.Printf("\n[%s] Çekilen: %d | Geçen: %d | Güncellenen: %d | Puanlanan: %d | Nitelikli: %d | Çöp: %d | Hata: %d (API Kalan: %d)\n",
-					rr.RadarName, rr.Fetched, rr.Filter.Passed, rr.UpdatedKnown, rr.NewlyScored, rr.Qualified, rr.NoiseCount, rr.ScoreErrors, rr.RateLimit.Remaining)
+				budgetNote := ""
+				if rr.SkippedByBudget > 0 {
+					budgetNote = fmt.Sprintf(" | RPD-Ertelenen: %d", rr.SkippedByBudget)
+				}
+				fmt.Printf("\n[%s] Çekilen: %d | Geçen: %d | Güncellenen: %d | Puanlanan: %d | Nitelikli: %d | Çöp: %d | Hata: %d%s (API Kalan: %d)",
+					rr.RadarName, rr.Fetched, rr.Filter.Passed, rr.UpdatedKnown, rr.NewlyScored, rr.Qualified, rr.NoiseCount, rr.ScoreErrors, budgetNote, rr.RateLimit.Remaining)
 			}
-			fmt.Printf("\nTarama %s içinde tamamlandı.\n\n", rep.Duration.Round(10000000))
+			fmt.Printf("\n\nTarama %s içinde tamamlandı (Harcanan LLM İsteği / RPD: %d).\n\n", rep.Duration.Round(10000000), rep.LLMRequests)
 			if len(rep.NewQualified) > 0 {
 				fmt.Print(digest.RenderTerminalList(rep.NewQualified))
 			}

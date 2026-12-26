@@ -1,45 +1,95 @@
 package config
 
-// PresetOrder returns the deterministic display order of built-in starter radars.
+// PresetOrder returns the deterministic display order of built-in balanced v0.2 radars.
 func PresetOrder() []string {
-	return []string{"early-ai-cli", "oss-contrib", "devtools-watch"}
+	return []string{
+		"systems-infra",
+		"devtools-cli",
+		"web-selfhosted",
+		"security-net",
+		"early-ai",
+		"oss-contrib",
+	}
 }
 
-// Presets returns the built-in starter radar profiles.
+// LegacyPresetNames returns v0.1 preset names replaced by the balanced v0.2 suite.
+func LegacyPresetNames() []string {
+	return []string{"early-ai-cli", "devtools-watch"}
+}
+
+// Presets returns the 6 balanced built-in radar profiles across engineering domains.
 func Presets() map[string]RadarConfig {
 	return map[string]RadarConfig{
-		"early-ai-cli": {
+		"systems-infra": {
 			Enabled:           true,
-			Description:       "Henüz patlamamış yeni CLI, MCP ve lokal AI geliştirici araçları",
-			Keywords:          []string{"cli", "mcp", "ollama", "agent", "tui"},
-			Languages:         []string{"Go", "Rust", "TypeScript", "Python"},
-			Stars:             "5..250",
-			PushedWithinDays:  10,
+			Description:       "Veritabanı, derleyici, proxy, kernel ve yüksek performanslı sistem altyapısı",
+			Keywords:          []string{"database", "proxy", "compiler", "kernel", "runtime", "storage"},
+			ExcludeKeywords:   []string{"mcp", "agent", "claude", "chatgpt", "langchain", "openai"},
+			Languages:         []string{"Go", "Rust", "Zig", "C"},
+			Stars:             "15..450",
+			PushedWithinDays:  14,
 			CreatedWithinDays: 90,
-			BatchSize:         50,
-			Prompt:            "Geliştiriciler için gerçek bir problemi çözen, özgün CLI/MCP/AI araçlarına yüksek puan ver. Basit API wrapper, klon veya ödev projelerini is_noise=true olarak işaretle.",
+			BatchSize:         20,
+			Prompt:            "Gerçek sistem mühendisliği, veritabanı motoru, derleyici, ağ/proxy veya çalışma zamanı (runtime) problemlerini çözen derin teknik projelere 8-9 puan ver. Basit sarmalayıcı veya kopya projelere <=6 ver.",
+		},
+		"devtools-cli": {
+			Enabled:           true,
+			Description:       "Saf terminal, TUI, Git, linter, profiler ve geliştirici verimliliği araçları (AI hariç)",
+			Keywords:          []string{"tui", "terminal", "linter", "profiler", "git", "debugger"},
+			ExcludeKeywords:   []string{"mcp", "agent", "claude", "chatgpt", "langchain"},
+			Languages:         []string{"Go", "Rust"},
+			Stars:             "10..400",
+			PushedWithinDays:  14,
+			CreatedWithinDays: 90,
+			BatchSize:         20,
+			Prompt:            "Geliştiricilerin terminal, kod analizi, hata ayıklama veya Git iş akışını hızlandıran saf, hızlı ve özgün CLI/TUI araçlarını öne çıkar. Sıradan şablon veya basit betiklere <=6 ver.",
+		},
+		"web-selfhosted": {
+			Enabled:           true,
+			Description:       "Modern web çatıları, backend araçları ve self-hosted açık kaynak SaaS alternatifleri",
+			Keywords:          []string{"self-hosted", "framework", "auth", "realtime", "dashboard", "wasm"},
+			ExcludeKeywords:   []string{"mcp", "agent", "claude", "chatgpt"},
+			Languages:         []string{"TypeScript", "Go", "Rust"},
+			Stars:             "15..450",
+			PushedWithinDays:  14,
+			CreatedWithinDays: 90,
+			BatchSize:         20,
+			Prompt:            "Kendi sunucunda barındırılabilir (self-hosted) gerçek ürün alternatiflerine veya yüksek kaliteli web/WASM altyapı kütüphanelerine yüksek puan ver. Basit CRUD/boilerplate şablonlarına <=5 ver.",
+		},
+		"security-net": {
+			Enabled:           true,
+			Description:       "Siber güvenlik, fuzzing, ağ analizi, statik tarama ve tersine mühendislik araçları",
+			Keywords:          []string{"security", "scanner", "fuzzing", "pentest", "wireguard", "ebpf"},
+			ExcludeKeywords:   []string{"mcp", "agent", "claude", "chatgpt"},
+			Languages:         []string{"Go", "Rust", "Python"},
+			Stars:             "15..450",
+			PushedWithinDays:  14,
+			CreatedWithinDays: 90,
+			BatchSize:         20,
+			Prompt:            "Ağ güvenliği, yüksek hızlı fuzzing, eBPF gözlemlenebilirliği, zafiyet analizi veya tersine mühendislik alanında ciddi teknik derinliği olan araçlara yüksek puan ver.",
+		},
+		"early-ai": {
+			Enabled:           true,
+			Description:       "İzole yeni nesil AI altyapısı, lokal model çalıştırıcılar ve özgün ajan araçları",
+			Keywords:          []string{"mcp", "ollama", "agent", "inference", "rag"},
+			Languages:         []string{"Go", "Rust", "TypeScript", "Python"},
+			Stars:             "15..350",
+			PushedWithinDays:  10,
+			CreatedWithinDays: 75,
+			BatchSize:         20,
+			Prompt:            "DİKKAT: Tek bir üçüncü parti site, uygulama veya API için yazılmış standart MCP sunucularına ve ince AI API sarmalayıcılarına EN FAZLA 6 puan ver. Yalnızca özgün yerel çıkarım (inference), yeni protokol/orkestrasyon veya zor bir sistem problemini çözen AI mühendisliği araçlarına 7+ puan ver.",
 		},
 		"oss-contrib": {
 			Enabled:          true,
-			Description:      "Katkı yapmaya uygun aktif Go ve TypeScript açık kaynak projeleri",
+			Description:      "Katkı yapmaya uygun (good first issue) aktif açık kaynak projeler",
 			Keywords:         []string{},
-			Languages:        []string{"Go", "TypeScript"},
-			Stars:            "20..600",
+			Languages:        []string{"Go", "TypeScript", "Rust"},
+			Stars:            "25..800",
 			PushedWithinDays: 14,
 			GoodFirstIssues:  true,
-			HelpWantedIssues: false,
-			BatchSize:        50,
-			Prompt:           "Kod kalitesi sinyalleri güçlü, dokümantasyonu net ve yeni katkıcı kabul etmeye uygun açık kaynak projelere yüksek puan ver.",
-		},
-		"devtools-watch": {
-			Enabled:          false,
-			Description:      "Git, commit, terminal ve geliştirici verimliliği araçları takibi",
-			Keywords:         []string{"git", "commit", "dotfiles", "terminal", "linter"},
-			Languages:        []string{"Go", "Rust"},
-			Stars:            "5..300",
-			PushedWithinDays: 14,
-			BatchSize:        50,
-			Prompt:           "Geliştirici iş akışını hızlandıran pratik araçları öne çıkar.",
+			SearchSort:       "updated",
+			BatchSize:        20,
+			Prompt:           "Kod kalitesi sinyalleri güçlü, mimarisi temiz, dokümantasyonu anlaşılır ve dışarıdan açık kaynak katkı yapmaya gerçekten uygun aktif projelere yüksek puan ver.",
 		},
 	}
 }

@@ -89,3 +89,25 @@ func TestScoreBatch(t *testing.T) {
 		t.Fatalf("expected 2 batch results, got %d", len(results))
 	}
 }
+
+func TestScoreMultiRPDSavings(t *testing.T) {
+	var httpCalls int32
+	gSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&httpCalls, 1)
+		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"{\"results\":[{\"full_name\":\"org/wrapper-mcp\",\"score\":6,\"category\":\"MCP\",\"summary\":\"Tek servis wrapper.\",\"why_notable\":\"Tavan 6.\",\"tags\":[\"mcp\"],\"is_noise\":false},{\"full_name\":\"org/wasm-kernel\",\"score\":9,\"category\":\"Systems\",\"summary\":\"WASM üzerinde Linux kernel.\",\"why_notable\":\"Derin mühendislik.\",\"tags\":[\"rust\",\"wasm\"],\"is_noise\":false}]}"}]}}]}`))
+	}))
+	defer gSrv.Close()
+
+	gem := &GeminiScorer{APIKey: "k", Model: "gemini-2.5-flash", BaseURL: gSrv.URL, HTTPClient: gSrv.Client()}
+	inputs := []ScoreInput{
+		{FullName: "org/wrapper-mcp"},
+		{FullName: "org/wasm-kernel"},
+	}
+	res, rpd := ScoreBatchWithOptions(context.Background(), gem, BatchOptions{Concurrency: 1, BatchSize: 8}, inputs)
+	if rpd != 1 || atomic.LoadInt32(&httpCalls) != 1 {
+		t.Fatalf("expected 1 HTTP/RPD call for 2 repos in 1 batch, got rpd=%d http=%d", rpd, httpCalls)
+	}
+	if len(res) != 2 || res[0].Result.Score != 6 || res[1].Result.Score != 9 {
+		t.Fatalf("unexpected comparative scores: %+v", res)
+	}
+}

@@ -17,8 +17,11 @@ func TestDefaultConfigAndPresets(t *testing.T) {
 	if !cfg.Defaults.RequireLicense || !cfg.Defaults.RequireCIOrRelease {
 		t.Fatalf("expected strict pre-LLM defaults to be enabled")
 	}
-	if len(cfg.Radars) != 3 {
-		t.Fatalf("expected 3 starter presets, got %d", len(cfg.Radars))
+	if len(cfg.Radars) != 6 {
+		t.Fatalf("expected 6 balanced starter presets, got %d", len(cfg.Radars))
+	}
+	if cfg.LLM.BatchSize != 8 || cfg.LLM.MaxReposPerScan != 48 {
+		t.Fatalf("unexpected RPD defaults: batch=%d max=%d", cfg.LLM.BatchSize, cfg.LLM.MaxReposPerScan)
 	}
 	for _, name := range PresetOrder() {
 		if _, ok := cfg.Radars[name]; !ok {
@@ -32,7 +35,7 @@ func TestSaveAndLoadDoesNotReinjectDeletedRadars(t *testing.T) {
 	cfgPath := filepath.Join(tmp, "config.toml")
 
 	cfg := DefaultConfig()
-	delete(cfg.Radars, "devtools-watch")
+	delete(cfg.Radars, "security-net")
 	cfg.Language = "english"
 
 	if err := Save(cfgPath, cfg); err != nil {
@@ -49,11 +52,11 @@ func TestSaveAndLoadDoesNotReinjectDeletedRadars(t *testing.T) {
 	if loaded.Language != "english" {
 		t.Fatalf("expected english, got %q", loaded.Language)
 	}
-	if _, ok := loaded.Radars["devtools-watch"]; ok {
-		t.Fatalf("deleted radar devtools-watch was unexpectedly re-injected")
+	if _, ok := loaded.Radars["security-net"]; ok {
+		t.Fatalf("deleted radar security-net was unexpectedly re-injected")
 	}
-	if len(loaded.Radars) != 2 {
-		t.Fatalf("expected 2 radars, got %d", len(loaded.Radars))
+	if len(loaded.Radars) != 5 {
+		t.Fatalf("expected 5 radars, got %d", len(loaded.Radars))
 	}
 }
 
@@ -136,25 +139,47 @@ func TestSetValueSelectRadarsAndOverrides(t *testing.T) {
 		t.Fatalf("expected error for invalid provider")
 	}
 
+	if err := cfg.SetValue("llm-batch-size", "10"); err != nil {
+		t.Fatalf("SetValue llm-batch-size: %v", err)
+	}
+	if err := cfg.SetValue("max-repos-per-scan", "60"); err != nil {
+		t.Fatalf("SetValue max-repos-per-scan: %v", err)
+	}
+
+	rDisabled := cfg.Radars["security-net"]
+	rDisabled.Enabled = false
+	cfg.Radars["security-net"] = rDisabled
+
 	selected, err := cfg.SelectRadars("")
 	if err != nil {
 		t.Fatalf("SelectRadars enabled: %v", err)
 	}
-	if len(selected) != 2 {
-		t.Fatalf("expected 2 enabled radars, got %d", len(selected))
+	if len(selected) != 5 {
+		t.Fatalf("expected 5 enabled radars, got %d", len(selected))
 	}
 
 	// Explicit disabled radar should still be selectable by name.
-	one, err := cfg.SelectRadars("devtools-watch")
-	if err != nil || len(one) != 1 || one[0].Name != "devtools-watch" {
-		t.Fatalf("expected devtools-watch, got %+v, err=%v", one, err)
+	one, err := cfg.SelectRadars("security-net")
+	if err != nil || len(one) != 1 || one[0].Name != "security-net" {
+		t.Fatalf("expected security-net, got %+v, err=%v", one, err)
 	}
 
 	minScoreOverride := 9
-	r := cfg.Radars["early-ai-cli"]
+	r := cfg.Radars["systems-infra"]
 	r.MinScore = &minScoreOverride
 	if got := r.EffectiveMinScore(cfg.Defaults); got != 9 {
 		t.Fatalf("expected radar override 9, got %d", got)
+	}
+
+	// SyncPresets --replace removes legacy v0.1 presets while preserving custom radars.
+	cfg.Radars["early-ai-cli"] = RadarConfig{Enabled: true}
+	cfg.Radars["my-custom"] = RadarConfig{Enabled: true}
+	_, _, removed := cfg.SyncPresets(true)
+	if len(removed) != 1 || removed[0] != "early-ai-cli" {
+		t.Fatalf("expected early-ai-cli removed, got %v", removed)
+	}
+	if _, ok := cfg.Radars["my-custom"]; !ok {
+		t.Fatalf("custom radar should be preserved")
 	}
 }
 
