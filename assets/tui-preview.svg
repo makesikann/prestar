@@ -1,0 +1,155 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 544" width="1200" height="544" role="img" aria-label="prestar terminal user interface preview">
+  <defs>
+    <clipPath id="winClip">
+      <rect width="1200" height="544" rx="12"/>
+    </clipPath>
+    <style>
+      .mono { font-family: ui-monospace, "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#winClip)">
+    <!-- Terminal background -->
+    <rect width="1200" height="544" fill="#0d1117"/>
+
+    <!-- Minimal window title bar -->
+    <rect width="1200" height="36" fill="#12171e"/>
+    <line x1="0" y1="36" x2="1200" y2="36" stroke="#21262d"/>
+    <circle cx="22" cy="18" r="5" fill="#30363d"/>
+    <circle cx="40" cy="18" r="5" fill="#30363d"/>
+    <circle cx="58" cy="18" r="5" fill="#30363d"/>
+    <text x="600" y="23" text-anchor="middle" class="mono" font-size="12" fill="#6e7681">prestar — 120×34</text>
+
+    <!-- TUI Header Bar -->
+    <g transform="translate(22, 64)" class="mono" font-size="14">
+      <text x="0" y="0" fill="#e6edf3" font-weight="700">prestar</text>
+
+      <!-- Active Tab NEW -->
+      <rect x="76" y="-16" width="46" height="22" rx="3" fill="#6ee7b7"/>
+      <text x="99" y="0" text-anchor="middle" fill="#0d1117" font-weight="700">NEW</text>
+
+      <text x="142" y="0" fill="#6e7681">BOOKMARKED</text>
+      <text x="246" y="0" fill="#6e7681">ALL</text>
+      <text x="292" y="0" fill="#6e7681">DISMISSED</text>
+
+      <text x="394" y="0" fill="#6e7681" font-size="13.5">radar:all · sort:balanced · min:7+ · (42)</text>
+    </g>
+
+    <!-- Left Pane Border -->
+    <rect x="20" y="82" width="516" height="402" rx="8" fill="#0b0f14" stroke="#30363d" stroke-width="1"/>
+
+    <!-- Left Pane Rows -->
+    <g transform="translate(34, 112)" class="mono" font-size="13.5">
+      <!-- Row 1 (active) -->
+      <rect x="-8" y="-18" width="504" height="26" rx="4" fill="#161d26"/>
+      <text x="0" y="0" fill="#6ee7b7" font-weight="700">&gt;</text>
+      <text x="26" y="0" fill="#e6edf3" font-weight="700">[ 9]</text>
+      <text x="72" y="0" fill="#e6edf3" font-weight="700">boltproxy/boltproxy</text>
+      <text x="478" y="0" text-anchor="end" fill="#6ee7b7" font-weight="600">(+18.4/d)</text>
+
+      <!-- Row 2 -->
+      <text x="26" y="28" fill="#6ee7b7" font-weight="700">[10]</text>
+      <text x="72" y="28" fill="#c9d1d9">kestrel-db/kestrel</text>
+      <text x="478" y="28" text-anchor="end" fill="#6ee7b7">(+14.2/d)</text>
+
+      <!-- Row 3 -->
+      <text x="26" y="56" fill="#c9d1d9" font-weight="600">[ 9]</text>
+      <text x="72" y="56" fill="#c9d1d9">pgdiff/pgdiff</text>
+      <text x="478" y="56" text-anchor="end" fill="#6ee7b7">(+11.7/d)</text>
+
+      <!-- Row 4 -->
+      <text x="26" y="84" fill="#8b949e">[ 8]</text>
+      <text x="72" y="84" fill="#c9d1d9">wiretap/ebpf-guard</text>
+      <text x="478" y="84" text-anchor="end" fill="#6e7681">(+9.4/d)</text>
+
+      <!-- Row 5 -->
+      <text x="26" y="112" fill="#8b949e">[ 8]</text>
+      <text x="72" y="112" fill="#c9d1d9">gitlens-tui/glt</text>
+      <text x="478" y="112" text-anchor="end" fill="#6e7681">(+8.1/d)</text>
+
+      <!-- Row 6 -->
+      <text x="26" y="140" fill="#8b949e">[ 8]</text>
+      <text x="72" y="140" fill="#c9d1d9">localvault/vault</text>
+      <text x="478" y="140" text-anchor="end" fill="#6e7681">(+7.3/d)</text>
+
+      <!-- Row 7 -->
+      <text x="26" y="168" fill="#c9d1d9" font-weight="600">[ 9]</text>
+      <text x="72" y="168" fill="#c9d1d9">tinykv/tinykv-rs</text>
+      <text x="478" y="168" text-anchor="end" fill="#6e7681">(+6.8/d)</text>
+
+      <!-- Row 8 -->
+      <text x="26" y="196" fill="#8b949e">[ 8]</text>
+      <text x="72" y="196" fill="#c9d1d9">wasmrun/wasmrun</text>
+      <text x="478" y="196" text-anchor="end" fill="#6e7681">(+5.9/d)</text>
+
+      <!-- Row 9 -->
+      <text x="26" y="224" fill="#6e7681">[ 7]</text>
+      <text x="72" y="224" fill="#8b949e">fuzzkit/netfuzz</text>
+      <text x="478" y="224" text-anchor="end" fill="#6e7681">(+5.1/d)</text>
+
+      <!-- Row 10 -->
+      <text x="26" y="252" fill="#8b949e">[ 8]</text>
+      <text x="72" y="252" fill="#c9d1d9">qinfer/qinfer-cpu</text>
+      <text x="478" y="252" text-anchor="end" fill="#6e7681">(+4.8/d)</text>
+
+      <!-- Row 11 -->
+      <text x="26" y="280" fill="#6e7681">[ 7]</text>
+      <text x="72" y="280" fill="#8b949e">cronpane/cronpane</text>
+      <text x="478" y="280" text-anchor="end" fill="#6e7681">(+4.2/d)</text>
+
+      <!-- Row 12 -->
+      <text x="26" y="308" fill="#6e7681">[ 7]</text>
+      <text x="72" y="308" fill="#8b949e">logtailx/logtailx</text>
+      <text x="478" y="308" text-anchor="end" fill="#6e7681">(+3.6/d)</text>
+
+      <!-- Row 13 -->
+      <text x="26" y="336" fill="#6e7681">[ 7]</text>
+      <text x="72" y="336" fill="#8b949e">tracebar/tracebar</text>
+      <text x="478" y="336" text-anchor="end" fill="#6e7681">(+2.9/d)</text>
+    </g>
+
+    <!-- Right Pane Border -->
+    <rect x="548" y="82" width="632" height="402" rx="8" fill="#0b0f14" stroke="#30363d" stroke-width="1"/>
+
+    <!-- Right Pane Details -->
+    <g transform="translate(570, 112)" class="mono" font-size="14">
+      <text x="0" y="0" fill="#e6edf3" font-weight="700" font-size="15.5">boltproxy/boltproxy</text>
+      <text x="202" y="0" fill="#8b949e" font-size="14">[Systems]</text>
+      <text x="0" y="24" fill="#6e7681" font-size="13">https://github.com/boltproxy/boltproxy</text>
+
+      <!-- Score / Stars / Lang / License -->
+      <text x="0" y="64" fill="#c9d1d9">Score:</text>
+      <text x="60" y="64" fill="#e6edf3" font-weight="700">[ 9]</text>
+      <text x="103" y="64" fill="#c9d1d9">· ★ 184</text>
+      <text x="172" y="64" fill="#6ee7b7" font-weight="600">(+18.4/d)</text>
+      <text x="256" y="64" fill="#8b949e">· Rust · Apache-2.0</text>
+
+      <!-- Engineering Signals -->
+      <text x="0" y="92" fill="#6ee7b7">✓ CI</text>
+      <text x="58" y="92" fill="#6ee7b7">✓ Release/Tag</text>
+      <text x="196" y="92" fill="#c9d1d9">GFI: 3</text>
+      <text x="268" y="92" fill="#6e7681">radar:systems-infra</text>
+
+      <!-- Summary -->
+      <text x="0" y="138" fill="#e6edf3" font-weight="700">Summary</text>
+      <text x="0" y="162" fill="#8b949e" font-size="13.5">Zero-copy HTTP/3 reverse proxy written in Rust with hot-reloadable</text>
+      <text x="0" y="184" fill="#8b949e" font-size="13.5">TOML routing, built-in eBPF metrics, and automatic ACME TLS.</text>
+
+      <!-- Why Notable -->
+      <text x="0" y="226" fill="#e6edf3" font-weight="700">Why Notable</text>
+      <text x="0" y="250" fill="#8b949e" font-size="13.5">Delivers p99 latencies under 0.8ms in benchmarked side-by-side tests</text>
+      <text x="0" y="272" fill="#8b949e" font-size="13.5">against Envoy/Caddy with a single 6MB static binary and clean tests.</text>
+
+      <!-- Subtle separator & Tags -->
+      <line x1="0" y1="306" x2="588" y2="306" stroke="#21262d" stroke-width="1"/>
+      <text x="0" y="334" fill="#6e7681" font-size="13">Tags: rust, proxy, http3, ebpf, reverse-proxy</text>
+    </g>
+
+    <!-- Toast & Keybinding Footer -->
+    <text x="22" y="508" class="mono" font-size="13" fill="#6ee7b7">Opened in browser: boltproxy/boltproxy</text>
+    <text x="22" y="529" class="mono" font-size="12" fill="#6e7681">↑/↓ · 1-4:tab · o:open · v:read · A:all read · b:save · x:hide · /:find · m:min · f:radar · s:sort · r:scan · u:score · c:cfg · q:quit</text>
+
+    <!-- Window border -->
+    <rect x="0.5" y="0.5" width="1199" height="543" rx="12" fill="none" stroke="#30363d"/>
+  </g>
+</svg>
