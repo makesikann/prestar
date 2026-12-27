@@ -14,7 +14,7 @@ import (
 	"github.com/makesikann/prestar/internal/store"
 )
 
-// ScanOptions configures a radar scan run.
+// ScanOptions, bir radar tarama çalıştırmasını yapılandırır.
 type ScanOptions struct {
 	RadarName  string
 	NoLLM      bool
@@ -22,7 +22,7 @@ type ScanOptions struct {
 	OnProgress func(msg string)
 }
 
-// RadarReport summarizes the outcome of scanning a single radar profile.
+// RadarReport, tek bir radar profilinin tarama sonucunu özetler.
 type RadarReport struct {
 	RadarName       string
 	Fetched         int
@@ -37,7 +37,7 @@ type RadarReport struct {
 	RateLimit       github.RateLimit
 }
 
-// ScanReport aggregates all radar reports, RPD telemetry, and newly qualified repositories.
+// ScanReport, tüm radar raporlarını, RPD telemetrisini ve yeni uygun repoları bir araya getirir.
 type ScanReport struct {
 	Radars          []RadarReport
 	NewQualified    []store.Repo
@@ -48,7 +48,7 @@ type ScanReport struct {
 	Duration        time.Duration
 }
 
-// RescoreOptions configures re-evaluating stored repositories with the updated rubric.
+// RescoreOptions, depolanan repoların güncel değerlendirme ölçütüyle yeniden puanlanmasını yapılandırır.
 type RescoreOptions struct {
 	RadarName        string
 	Limit            int
@@ -57,7 +57,7 @@ type RescoreOptions struct {
 	OnProgress       func(msg string)
 }
 
-// RescoreReport summarizes a `prestar rescore` run.
+// RescoreReport, bir `prestar rescore` çalıştırmasını özetler.
 type RescoreReport struct {
 	TotalSelected   int
 	ReadmesFetched  int
@@ -71,17 +71,17 @@ type RescoreReport struct {
 	Duration        time.Duration
 }
 
-// Run executes a full scan across the selected radar profiles, pooling new candidates
-// across radars to minimize RPD requests via comparative multi-repo batch scoring.
+// Run, seçilen radar profillerinde tam tarama yapar; karşılaştırmalı çoklu repo toplu puanlama
+// ile RPD isteklerini en aza indirmek için yeni adayları radarlar arasında havuzda toplar.
 func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *github.Client, scorer llm.Scorer, opts ScanOptions) (*ScanReport, error) {
 	if cfg == nil {
-		return nil, fmt.Errorf("config cannot be nil")
+		return nil, fmt.Errorf("config nil olamaz")
 	}
 	if st == nil {
-		return nil, fmt.Errorf("store cannot be nil")
+		return nil, fmt.Errorf("store nil olamaz")
 	}
 	if ghClient == nil {
-		return nil, fmt.Errorf("github client cannot be nil")
+		return nil, fmt.Errorf("GitHub istemcisi nil olamaz")
 	}
 
 	now := opts.Now.UTC()
@@ -146,13 +146,13 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 
 			alreadyScored, existing, err := st.IsScored(ctx, c.FullName)
 			if err != nil {
-				return nil, fmt.Errorf("check scored %q: %w", c.FullName, err)
+				return nil, fmt.Errorf("puanlama durumu kontrol edilemedi %q: %w", c.FullName, err)
 			}
 
 			if existing != nil {
 				snaps, err := st.GetSnapshots(ctx, c.FullName)
 				if err != nil {
-					return nil, fmt.Errorf("get snapshots %q: %w", c.FullName, err)
+					return nil, fmt.Errorf("anlık görüntüler getirilemedi %q: %w", c.FullName, err)
 				}
 				vel, velSrc := rank.CalculateVelocity(c.Stars, c.CreatedAt, now, snaps)
 				if err := st.UpdateSeenRepo(ctx, store.RepoSeenUpdate{
@@ -175,7 +175,7 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 					VelocitySource:   velSrc,
 					SeenAt:           now,
 				}); err != nil {
-					return nil, fmt.Errorf("update seen %q: %w", c.FullName, err)
+					return nil, fmt.Errorf("görülen repo güncellenemedi %q: %w", c.FullName, err)
 				}
 
 				if alreadyScored || isNoop {
@@ -229,7 +229,7 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 				}
 				repo.RankScore = rank.ComputeRank(repo.LLMScore, repo.VelocityPerDay)
 				if err := st.SaveNewRepo(ctx, repo); err != nil {
-					return nil, fmt.Errorf("save new repo %q: %w", c.FullName, err)
+					return nil, fmt.Errorf("yeni repo kaydedilemedi %q: %w", c.FullName, err)
 				}
 				rr.Qualified++
 				report.NewQualified = append(report.NewQualified, *repo)
@@ -256,7 +256,7 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 	}
 
 	if len(globalQueue) > 0 {
-		// Prioritize fastest-growing candidates first so RPD budget cap picks top rockets.
+		// RPD bütçe sınırı en hızlı yükselenleri seçsin diye en hızlı büyüyen adayları öne al.
 		sort.SliceStable(globalQueue, func(i, j int) bool {
 			if globalQueue[i].initVel != globalQueue[j].initVel {
 				return globalQueue[i].initVel > globalQueue[j].initVel
@@ -316,7 +316,7 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 			rr := &report.Radars[item.radarIdx]
 			if br.Err != nil {
 				rr.ScoreErrors++
-				// Zero-data-loss final fallback: save brand-new discoveries unscored ([--]) so nothing is lost.
+				// Sıfır veri kaybı için son yedek: yeni keşifleri puanlanmamış ([--]) kaydet ki hiçbir şey kaybolmasın.
 				if cfg.LLM.SaveUnscoredOnFailure && !item.isUpgrade {
 					unscoredRepo := &store.Repo{
 						FullName:         item.candidate.FullName,
@@ -361,7 +361,7 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 			scoredAt := now
 			if item.isUpgrade {
 				if err := st.UpgradeRepoScore(ctx, item.candidate.FullName, br.Result.Score, br.Result.Category, br.Result.Summary, br.Result.WhyNotable, br.Result.Tags, br.Result.IsNoise, scoredAt); err != nil {
-					return nil, fmt.Errorf("upgrade repo %q: %w", item.candidate.FullName, err)
+					return nil, fmt.Errorf("repo puanı yükseltilemedi %q: %w", item.candidate.FullName, err)
 				}
 				if !br.Result.IsNoise && br.Result.Score >= item.minScore {
 					if updated, err := st.GetRepo(ctx, item.candidate.FullName); err == nil && updated != nil {
@@ -406,7 +406,7 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 			}
 			repo.RankScore = rank.ComputeRank(repo.LLMScore, repo.VelocityPerDay)
 			if err := st.SaveNewRepo(ctx, repo); err != nil {
-				return nil, fmt.Errorf("save scored repo %q: %w", item.candidate.FullName, err)
+				return nil, fmt.Errorf("puanlanan repo kaydedilemedi %q: %w", item.candidate.FullName, err)
 			}
 			if !br.Result.IsNoise && br.Result.Score >= item.minScore {
 				rr.Qualified++
@@ -419,11 +419,11 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 	return report, nil
 }
 
-// Rescore re-evaluates existing stored repositories using the current ruthless rubric
-// and comparative multi-repo batching while preserving user triage status and star snapshots.
+// Rescore, kullanıcı inceleme durumunu ve yıldız anlık görüntülerini koruyarak depolanan mevcut repoları
+// güncel değerlendirme ölçütü ve karşılaştırmalı toplu puanlama ile yeniden değerlendirir.
 func Rescore(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *github.Client, scorer llm.Scorer, opts RescoreOptions) (*RescoreReport, error) {
 	if cfg == nil || st == nil {
-		return nil, fmt.Errorf("config and store are required")
+		return nil, fmt.Errorf("config ve store gereklidir")
 	}
 	if llm.IsNoop(scorer) {
 		return nil, fmt.Errorf("rescore için aktif bir LLM sağlayıcısı gereklidir")
@@ -443,7 +443,7 @@ func Rescore(ctx context.Context, cfg *config.Config, st *store.Store, ghClient 
 		return rep, nil
 	}
 
-	// Backfill missing readme_excerpt from GitHub GraphQL in aliased batches of 15.
+	// Eksik readme_excerpt alanlarını 15'erli takma adlı GitHub GraphQL paketleriyle tamamla.
 	var missingReadme []string
 	for _, r := range repos {
 		if r.ReadmeExcerpt == "" {

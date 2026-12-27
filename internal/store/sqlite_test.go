@@ -68,12 +68,12 @@ func TestSaveIsScoredAndUpdateSeenPreservesTriageAndLLM(t *testing.T) {
 		t.Fatalf("unexpected stored repo: %+v", got)
 	}
 
-	// Bookmark the repo.
+	// Repoyu yer imine ekle.
 	if err := st.UpdateStatus(ctx, repo.FullName, StatusBookmarked); err != nil {
 		t.Fatalf("UpdateStatus: %v", err)
 	}
 
-	// UpdateSeenRepo within 5 minutes with same stars -> should NOT add duplicate snapshot.
+	// 5 dakika içinde aynı yıldız sayısıyla UpdateSeenRepo -> yinelenen anlık görüntü EKLEMEMELİ.
 	if err := st.UpdateSeenRepo(ctx, RepoSeenUpdate{
 		FullName:       repo.FullName,
 		URL:            repo.URL,
@@ -96,7 +96,7 @@ func TestSaveIsScoredAndUpdateSeenPreservesTriageAndLLM(t *testing.T) {
 		t.Fatalf("expected 1 snapshot after dedup, got %d (err=%v)", len(snaps), err)
 	}
 
-	// UpdateSeenRepo later with new stars -> adds snapshot, preserves bookmarked & LLM fields.
+	// Daha sonra yeni yıldızlarla UpdateSeenRepo -> anlık görüntü ekler, bookmarked ve LLM alanlarını korur.
 	if err := st.UpdateSeenRepo(ctx, RepoSeenUpdate{
 		FullName:       repo.FullName,
 		URL:            repo.URL,
@@ -197,7 +197,7 @@ func TestListReposFiltersSortingAndStats(t *testing.T) {
 		}
 	}
 
-	// Default ListRepos excludes noise and dismissed.
+	// Varsayılan ListRepos gürültü ve reddedilen (dismissed) repoları hariç tutar.
 	got, err := st.ListRepos(ctx, ListFilter{SortBy: SortByRank})
 	if err != nil {
 		t.Fatalf("ListRepos rank: %v", err)
@@ -206,13 +206,13 @@ func TestListReposFiltersSortingAndStats(t *testing.T) {
 		t.Fatalf("expected org/rocket-vel first by rank, got %+v", got)
 	}
 
-	// SortByScore puts 9 ahead of 8.
+	// SortByScore 9 puanı 8'in önüne koyar.
 	gotScore, err := st.ListRepos(ctx, ListFilter{SortBy: SortByScore})
 	if err != nil || len(gotScore) != 2 || gotScore[0].FullName != "org/high-score" {
 		t.Fatalf("expected org/high-score first by score, got %+v, err=%v", gotScore, err)
 	}
 
-	// Stats check.
+	// İstatistik kontrolü.
 	stats, err := st.GetStats(ctx)
 	if err != nil {
 		t.Fatalf("GetStats: %v", err)
@@ -243,7 +243,7 @@ func TestSortByBalancedInterleavesRadars(t *testing.T) {
 	if err != nil || len(got) != 4 {
 		t.Fatalf("ListRepos balanced: len=%d err=%v", len(got), err)
 	}
-	// Under pure rank, sys/kernel would be 4th; under balanced diversity, sys/kernel (#1 of systems-infra) rises to 2nd!
+	// Saf rank sıralamasında sys/kernel 4. olurdu; dengeli dağılımda (systems-infra 1.'si) 2. sıraya yükselir.
 	if got[0].FullName != "ai/one" || got[1].FullName != "sys/kernel" {
 		t.Fatalf("expected [ai/one, sys/kernel, ...], got [%s, %s, %s, %s]", got[0].FullName, got[1].FullName, got[2].FullName, got[3].FullName)
 	}
@@ -266,13 +266,13 @@ func TestSeenStatusAndMarkAllNewAsSeen(t *testing.T) {
 		}
 	}
 
-	// Mark only systems-infra new repos as seen.
+	// Yalnızca systems-infra yeni repolarını seen olarak işaretle.
 	n, err := st.MarkAllNewAsSeen(ctx, "systems-infra", 7)
 	if err != nil || n != 1 {
 		t.Fatalf("expected 1 repo marked seen, got n=%d err=%v", n, err)
 	}
 
-	// NEW now has only org/new-b; ALL (excluding dismissed) has 3 (new-a, new-b, bm); DISMISSED has 1.
+	// NEW içinde artık sadece org/new-b; ALL (dismissed hariç) içinde 3 (new-a, new-b, bm); DISMISSED içinde 1 bulunur.
 	newRepos, _ := st.ListRepos(ctx, ListFilter{Status: StatusNew})
 	if len(newRepos) != 1 || newRepos[0].FullName != "org/new-b" {
 		t.Fatalf("expected only org/new-b in NEW, got %+v", newRepos)
@@ -359,7 +359,7 @@ func TestSaveNewRepoUpsertPreservesSnapshotsAndTriage(t *testing.T) {
 		t.Fatalf("unexpected repo after upsert: %+v", got)
 	}
 
-	// Unscored SaveNewRepo must not clobber existing LLM score or scored_at.
+	// Puanlanmamış SaveNewRepo mevcut LLM puanını veya scored_at değerini ezmemeli.
 	if err := st.SaveNewRepo(ctx, &Repo{
 		FullName:      "org/upsert-test",
 		GitHubID:      101,

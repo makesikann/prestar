@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// OpenURL validates an http/https URL and opens it in the system default browser.
+// OpenURL bir http/https URL'sini doğrular ve sistemin varsayılan tarayıcısında açar.
 func OpenURL(rawURL string) error {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

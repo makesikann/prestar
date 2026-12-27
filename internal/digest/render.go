@@ -11,7 +11,7 @@ import (
 	"github.com/makesikann/prestar/internal/store"
 )
 
-// MarkdownOptions configures Markdown digest generation.
+// MarkdownOptions Markdown özet üretimini yapılandırır.
 type MarkdownOptions struct {
 	Title       string
 	SinceLabel  string
@@ -26,7 +26,7 @@ var (
 	styleSummary  = lipgloss.NewStyle().Foreground(lipgloss.Color("252"))
 )
 
-// RenderTerminalList formats repositories for terminal output using Lipgloss.
+// RenderTerminalList depoları Lipgloss kullanarak terminal çıktısı için biçimlendirir.
 func RenderTerminalList(repos []store.Repo) string {
 	if len(repos) == 0 {
 		return styleMeta.Render("Henüz eşleşen aday yok. 'prestar scan' ile tarama başlatabilirsiniz.") + "\n"
@@ -43,7 +43,7 @@ func RenderTerminalList(repos []store.Repo) string {
 		}
 		scoreBadge := fmt.Sprintf("[%d/10]", r.LLMScore)
 		if r.ScoredAt == nil {
-			scoreBadge = "[signal]"
+			scoreBadge = "[sinyal]"
 		}
 
 		line := fmt.Sprintf("%2d. %s %s%s", i+1, styleScore.Render(scoreBadge), styleRepoName.Render(r.FullName), bookmark)
@@ -75,7 +75,7 @@ func RenderTerminalList(repos []store.Repo) string {
 	return b.String()
 }
 
-// RenderMarkdown formats repositories as a clean Markdown digest.
+// RenderMarkdown depoları temiz bir Markdown özeti olarak biçimlendirir.
 func RenderMarkdown(repos []store.Repo, opts MarkdownOptions) string {
 	genAt := opts.GeneratedAt.UTC()
 	if genAt.IsZero() {
@@ -102,7 +102,7 @@ func RenderMarkdown(repos []store.Repo, opts MarkdownOptions) string {
 	for i, r := range repos {
 		scoreText := fmt.Sprintf("%d/10", r.LLMScore)
 		if r.ScoredAt == nil {
-			scoreText = "signal"
+			scoreText = "sinyal"
 		}
 		b.WriteString(fmt.Sprintf("## %d. [%s](%s) (`%s` · ★ %d · `+%.1f/gün`)\n\n", i+1, r.FullName, r.URL, scoreText, r.Stars, r.VelocityPerDay))
 
@@ -146,7 +146,7 @@ func RenderMarkdown(repos []store.Repo, opts MarkdownOptions) string {
 	return b.String()
 }
 
-// RenderJSON serializes repositories as pretty-printed JSON (returning [] when empty).
+// RenderJSON depoları okunaklı JSON olarak serileştirir (boşsa [] döndürür).
 func RenderJSON(repos []store.Repo) ([]byte, error) {
 	if repos == nil {
 		repos = []store.Repo{}
@@ -154,7 +154,7 @@ func RenderJSON(repos []store.Repo) ([]byte, error) {
 	return json.MarshalIndent(repos, "", "  ")
 }
 
-// ParseSinceDuration parses human durations like "7d", "2w", or standard Go durations ("24h").
+// ParseSinceDuration "7d", "2w" gibi insan tarafından okunabilir süreleri veya standart Go sürelerini ("24h") ayrıştırır.
 func ParseSinceDuration(s string) (time.Duration, error) {
 	v := strings.ToLower(strings.TrimSpace(s))
 	if v == "" {

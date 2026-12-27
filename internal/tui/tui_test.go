@@ -408,7 +408,7 @@ func TestExploreModelSignalsModeViewAndRightPane(t *testing.T) {
 	m = next.(ExploreModel)
 
 	view := m.View()
-	for _, want := range []string{"signals", "README Önizlemesi:", "cli, tui"} {
+	for _, want := range []string{"sinyal", "README Önizlemesi:", "cli, tui"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected %q in signals View(), got:\n%s", want, view)
 		}
@@ -423,7 +423,7 @@ func TestExploreModelSignalsModeViewAndRightPane(t *testing.T) {
 	origMin := m.minScore
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
 	m = next.(ExploreModel)
-	if !strings.Contains(m.toast, "signals modunda") || m.minScore != origMin {
+	if !strings.Contains(m.toast, "sinyal modunda") || m.minScore != origMin {
 		t.Fatalf("expected signals m-key toast and unchanged minScore=%d, got toast=%q minScore=%d", origMin, m.toast, m.minScore)
 	}
 

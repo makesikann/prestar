@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// ScoreInput carries the repository metadata and cleaned README for LLM evaluation.
+// ScoreInput LLM değerlendirmesi için depo meta verilerini ve temizlenmiş README içeriğini taşır.
 type ScoreInput struct {
 	FullName      string
 	Description   string
@@ -24,7 +24,7 @@ type ScoreInput struct {
 	SummaryLang   string
 }
 
-// ScoreResult is the structured Anti-Slop JSON output returned by an LLM scorer.
+// ScoreResult bir LLM puanlayıcısı tarafından döndürülen yapılandırılmış Anti-Slop JSON çıktısıdır.
 type ScoreResult struct {
 	FullName   string   `json:"full_name,omitempty"`
 	Score      int      `json:"score"`
@@ -35,20 +35,20 @@ type ScoreResult struct {
 	IsNoise    bool     `json:"is_noise"`
 }
 
-// Scorer evaluates a repository candidate and returns a structured ScoreResult.
+// Scorer bir depo adayını değerlendirir ve yapılandırılmış bir ScoreResult döndürür.
 type Scorer interface {
 	Name() string
 	Score(ctx context.Context, in ScoreInput) (ScoreResult, error)
 }
 
-// MultiScorer evaluates multiple repositories in a single HTTP request to save RPD quota
-// and enforce side-by-side comparative score calibration.
+// MultiScorer RPD kotasından tasarruf etmek ve yan yana karşılaştırmalı puan kalibrasyonu sağlamak için
+// tek bir HTTP isteğinde birden fazla depoyu değerlendirir.
 type MultiScorer interface {
 	Scorer
 	ScoreMulti(ctx context.Context, inputs []ScoreInput) (map[string]ScoreResult, error)
 }
 
-// NoopScorer skips LLM scoring (used for --no-llm or provider = "none").
+// NoopScorer LLM puanlamasını atlar (--no-llm veya provider = "none" için kullanılır).
 type NoopScorer struct{}
 
 func (NoopScorer) Name() string { return "none" }
@@ -65,7 +65,7 @@ func (NoopScorer) ScoreMulti(_ context.Context, inputs []ScoreInput) (map[string
 	return out, nil
 }
 
-// IsNoop reports whether the scorer is a NoopScorer.
+// IsNoop puanlayıcının bir NoopScorer olup olmadığını bildirir.
 func IsNoop(s Scorer) bool {
 	if s == nil {
 		return true
@@ -115,30 +115,30 @@ func normalizeResult(res ScoreResult) ScoreResult {
 	return res
 }
 
-// ParseScoreJSON extracts and normalizes a single ScoreResult from raw LLM text.
+// ParseScoreJSON ham LLM metninden tek bir ScoreResult çıkarır ve normalleştirir.
 func ParseScoreJSON(raw string) (ScoreResult, error) {
 	cleaned := stripCodeFences(raw)
 	start := strings.Index(cleaned, "{")
 	end := strings.LastIndex(cleaned, "}")
 	if start < 0 || end <= start {
-		return ScoreResult{}, fmt.Errorf("no JSON object found in LLM output")
+		return ScoreResult{}, fmt.Errorf("LLM çıktısında JSON nesnesi bulunamadı")
 	}
 	cleaned = cleaned[start : end+1]
 
 	var res ScoreResult
 	if err := json.Unmarshal([]byte(cleaned), &res); err != nil {
-		return ScoreResult{}, fmt.Errorf("unmarshal LLM score JSON: %w", err)
+		return ScoreResult{}, fmt.Errorf("LLM puan JSON'u çözümlenemedi: %w", err)
 	}
 	return normalizeResult(res), nil
 }
 
-// ParseMultiScoreJSON extracts a batch of ScoreResults mapped back to canonical input FullName keys.
+// ParseMultiScoreJSON bir ScoreResult topluluğunu çıkarır ve kanonik FullName anahtarlarına eşler.
 func ParseMultiScoreJSON(raw string, expected []ScoreInput) (map[string]ScoreResult, error) {
 	cleaned := stripCodeFences(raw)
 
 	var items []ScoreResult
 
-	// Accept either {"results": [...]} or direct [...] array.
+	// Hem {"results": [...]} hem de doğrudan [...] dizisini kabul et.
 	objStart := strings.Index(cleaned, "{")
 	arrStart := strings.Index(cleaned, "[")
 
@@ -146,7 +146,7 @@ func ParseMultiScoreJSON(raw string, expected []ScoreInput) (map[string]ScoreRes
 		arrEnd := strings.LastIndex(cleaned, "]")
 		if arrEnd > arrStart {
 			if err := json.Unmarshal([]byte(cleaned[arrStart:arrEnd+1]), &items); err != nil {
-				return nil, fmt.Errorf("unmarshal LLM batch array: %w", err)
+				return nil, fmt.Errorf("LLM toplu dizisi çözümlenemedi: %w", err)
 			}
 		}
 	} else if objStart >= 0 {
@@ -156,14 +156,14 @@ func ParseMultiScoreJSON(raw string, expected []ScoreInput) (map[string]ScoreRes
 				Results []ScoreResult `json:"results"`
 			}
 			if err := json.Unmarshal([]byte(cleaned[objStart:objEnd+1]), &wrapper); err != nil {
-				return nil, fmt.Errorf("unmarshal LLM batch object: %w", err)
+				return nil, fmt.Errorf("LLM toplu nesnesi çözümlenemedi: %w", err)
 			}
 			items = wrapper.Results
 		}
 	}
 
 	if len(items) == 0 {
-		return nil, fmt.Errorf("no batch results found in LLM output")
+		return nil, fmt.Errorf("LLM çıktısında toplu sonuç bulunamadı")
 	}
 
 	canonical := make(map[string]string, len(expected))
@@ -179,7 +179,7 @@ func ParseMultiScoreJSON(raw string, expected []ScoreInput) (map[string]ScoreRes
 			norm.FullName = exact
 			out[exact] = norm
 		} else if len(items) == len(expected) && i < len(expected) {
-			// Positional fallback if model mangled full_name casing/prefix
+			// Model full_name büyük/küçük harfini veya önekini bozduysa konumsal fallback uygula
 			exactName := expected[i].FullName
 			norm.FullName = exactName
 			out[exactName] = norm
@@ -187,7 +187,7 @@ func ParseMultiScoreJSON(raw string, expected []ScoreInput) (map[string]ScoreRes
 	}
 
 	if len(out) == 0 {
-		return nil, fmt.Errorf("batch response did not match any expected repository names")
+		return nil, fmt.Errorf("toplu yanıt beklenen depo adlarının hiçbiriyle eşleşmedi")
 	}
 	return out, nil
 }

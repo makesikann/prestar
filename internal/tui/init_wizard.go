@@ -26,7 +26,7 @@ const (
 	stepRadars
 )
 
-// InitWizardModel is a 3-step Bubble Tea onboarding wizard for `prestar init`.
+// InitWizardModel `prestar init` için 3 adımlı Bubble Tea kurulum sihirbazıdır.
 type InitWizardModel struct {
 	step      initStep
 	cursor    int
@@ -39,7 +39,7 @@ type InitWizardModel struct {
 	Cancelled bool
 }
 
-// NewInitWizardModel initializes the onboarding wizard with starter presets.
+// NewInitWizardModel kurulum sihirbazını başlangıç profilleriyle oluşturur.
 func NewInitWizardModel(baseCfg *config.Config) InitWizardModel {
 	if baseCfg == nil {
 		baseCfg = config.DefaultConfig()
@@ -183,7 +183,7 @@ func (m InitWizardModel) View() string {
 	return b.String()
 }
 
-// Config returns the resulting configuration from the wizard.
+// Config sihirbaz sonucunda oluşan yapılandırmayı döndürür.
 func (m InitWizardModel) Config() *config.Config {
 	return m.cfg
 }
@@ -205,7 +205,7 @@ func (m InitWizardModel) defaultProviderCursor() int {
 func providerWizardLabel(p string) string {
 	switch p {
 	case "none":
-		return "signals — Deterministik filtreler ve yıldız ivmesi (API anahtarı gerekmez)"
+		return "sinyal — Deterministik filtreler ve yıldız ivmesi (API anahtarı gerekmez)"
 	case "gemini":
 		return "gemini — Google AI Studio (500 RPD ücretsiz kota, önerilen)"
 	case "groq":
@@ -221,7 +221,7 @@ func providerWizardLabel(p string) string {
 	}
 }
 
-// RunInitWizard launches the interactive onboarding wizard and saves configPath on completion.
+// RunInitWizard etkileşimli kurulum sihirbazını başlatır ve tamamlandığında configPath dosyasına kaydeder.
 func RunInitWizard(configPath string, baseCfg *config.Config) (bool, error) {
 	p := tea.NewProgram(NewInitWizardModel(baseCfg))
 	finalModel, err := p.Run()

@@ -16,7 +16,7 @@ var (
 	appVersion     = "dev"
 )
 
-// SetVersion sets the CLI version string injected at build time.
+// SetVersion derleme sırasında enjekte edilen CLI sürüm metnini ayarlar.
 func SetVersion(v string) {
 	if v != "" {
 		appVersion = v
@@ -43,7 +43,7 @@ func loadRuntime() (*config.Config, string, *store.Store, error) {
 	return cfg, cfgPath, st, nil
 }
 
-// NewRootCmd builds the root Cobra command and all subcommands.
+// NewRootCmd kök Cobra komutunu ve tüm alt komutları oluşturur.
 func NewRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "prestar",
@@ -83,7 +83,7 @@ func NewRootCmd() *cobra.Command {
 	return root
 }
 
-// Execute runs the root CLI command.
+// Execute kök CLI komutunu çalıştırır.
 func Execute() error {
 	return NewRootCmd().Execute()
 }

@@ -82,7 +82,7 @@ type chainProbeDoneMsg struct {
 	results   []llm.ProbeResult
 }
 
-// SettingsModel is a full 4-tab Bubble Tea configuration studio for config.toml.
+// SettingsModel config.toml için 4 sekmeli tam kapsamlı Bubble Tea yapılandırma stüdyosudur.
 type SettingsModel struct {
 	cfg            *config.Config
 	configPath     string
@@ -109,7 +109,7 @@ type SettingsModel struct {
 	errMsg         string
 }
 
-// NewSettingsModel constructs the 4-tab interactive configuration studio.
+// NewSettingsModel 4 sekmeli etkileşimli yapılandırma stüdyosunu oluşturur.
 func NewSettingsModel(configPath string, cfg *config.Config, embedded bool) SettingsModel {
 	if cfg == nil {
 		cfg = config.DefaultConfig()
@@ -145,7 +145,7 @@ func NewSettingsModel(configPath string, cfg *config.Config, embedded bool) Sett
 	return m
 }
 
-// Config returns the live configuration managed by SettingsModel.
+// Config SettingsModel tarafından yönetilen canlı yapılandırmayı döndürür.
 func (m SettingsModel) Config() *config.Config {
 	return m.cfg
 }
@@ -1591,7 +1591,7 @@ func minInt(a, b int) int {
 	return b
 }
 
-// RunSettings launches the standalone 4-tab TUI Settings Studio.
+// RunSettings bağımsız 4 sekmeli TUI Ayarlar Stüdyosunu başlatır.
 func RunSettings(configPath string, cfg *config.Config) error {
 	p := tea.NewProgram(NewSettingsModel(configPath, cfg, false), tea.WithAltScreen())
 	_, err := p.Run()

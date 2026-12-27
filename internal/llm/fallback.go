@@ -15,7 +15,7 @@ import (
 	"github.com/makesikann/prestar/internal/config"
 )
 
-// FallbackStats captures runtime RPD distribution and circuit-breaker events.
+// FallbackStats çalışma zamanı RPD dağılımını ve devre kesici olaylarını tutar.
 type FallbackStats struct {
 	TotalAttempts      int
 	FallbacksTriggered int
@@ -23,7 +23,7 @@ type FallbackStats struct {
 	TrippedReasons     map[string]string
 }
 
-// SummaryLine formats a compact 1-line summary of which targets served requests and any tripped circuit-breakers.
+// SummaryLine istekleri hangi hedeflerin karşıladığını ve devre dışı kalan devre kesicileri tek satırda özetler.
 func (s FallbackStats) SummaryLine() string {
 	if len(s.CallsByTarget) == 0 && s.FallbacksTriggered == 0 && len(s.TrippedReasons) == 0 {
 		return ""
@@ -65,8 +65,8 @@ func (s FallbackStats) SummaryLine() string {
 	return line
 }
 
-// FallbackScorer executes a 3D Quality-First (Provider -> Model -> API Key) fallback chain
-// with a thread-safe 3-tier circuit breaker shared across concurrent batch workers.
+// FallbackScorer, eşzamanlı toplu işçiler arasında paylaşılan iş parçacığı güvenli 3 katmanlı
+// devre kesici ile 3 boyutlu Kalite-Öncelikli (Sağlayıcı -> Model -> API Anahtarı) fallback zinciri çalıştırır.
 type FallbackScorer struct {
 	targets  []config.FallbackTarget
 	scorers  []Scorer
@@ -81,7 +81,7 @@ type FallbackScorer struct {
 	trippedTarget   map[string]string // provider|model|key -> reason
 }
 
-// NewFallbackScorer constructs a FallbackScorer from an ordered list of targets.
+// NewFallbackScorer sıralı hedef listesinden bir FallbackScorer oluşturur.
 func NewFallbackScorer(targets []config.FallbackTarget) *FallbackScorer {
 	fastFail := len(targets) > 1
 	scorers := make([]Scorer, len(targets))
@@ -99,7 +99,7 @@ func NewFallbackScorer(targets []config.FallbackTarget) *FallbackScorer {
 	}
 }
 
-// NewFallbackScorerWithCustom constructs a FallbackScorer with injected Scorer instances (for testing).
+// NewFallbackScorerWithCustom dışarıdan verilen Scorer örnekleriyle bir FallbackScorer oluşturur (test amaçlı).
 func NewFallbackScorerWithCustom(targets []config.FallbackTarget, scorers []Scorer) *FallbackScorer {
 	return &FallbackScorer{
 		targets:         targets,
@@ -112,11 +112,11 @@ func NewFallbackScorerWithCustom(targets []config.FallbackTarget, scorers []Scor
 	}
 }
 
-// NewTargetScorer builds the concrete provider scorer for a single FallbackTarget.
+// NewTargetScorer tek bir FallbackTarget için somut sağlayıcı puanlayıcısını oluşturur.
 func NewTargetScorer(t config.FallbackTarget, fastFail bool) Scorer {
 	var client *http.Client
 	if t.Provider == "ollama" {
-		// Fast 1.5s connect timeout for local Ollama so closed port fails in <50ms instead of 75s.
+		// Kapalı portta 75s beklemek yerine <50ms içinde hata vermek için yerel Ollama'da hızlı 1.5s bağlantı zaman aşımı.
 		transport := &http.Transport{
 			DialContext: (&net.Dialer{Timeout: 1500 * time.Millisecond}).DialContext,
 		}
@@ -161,12 +161,12 @@ func (f *FallbackScorer) Name() string {
 	return fmt.Sprintf("fallback(%d-targets)", len(f.targets))
 }
 
-// Targets returns the ordered matrix targets configured on this FallbackScorer.
+// Targets bu FallbackScorer üzerinde yapılandırılmış sıralı matris hedeflerini döndürür.
 func (f *FallbackScorer) Targets() []config.FallbackTarget {
 	return f.targets
 }
 
-// Stats returns a snapshot of RPD usage and circuit-breaker telemetry.
+// Stats RPD kullanımının ve devre kesici telemetrisinin anlık görüntüsünü döndürür.
 func (f *FallbackScorer) Stats() FallbackStats {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
@@ -319,7 +319,7 @@ func (f *FallbackScorer) tripOnError(t config.FallbackTarget, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	// Local Ollama unreachable -> trip entire ollama provider immediately.
+	// Yerel Ollama erişilemezse -> tüm ollama sağlayıcısını hemen devre dışı bırak.
 	if t.Provider == "ollama" && isConnectionRefused(err) {
 		f.trippedProvider["ollama"] = "bağlantı reddedildi (Ollama kapalı)"
 		return
@@ -331,7 +331,7 @@ func (f *FallbackScorer) tripOnError(t config.FallbackTarget, err error) {
 		switch {
 		case httpErr.StatusCode == http.StatusUnauthorized ||
 			(httpErr.StatusCode == http.StatusForbidden && (strings.Contains(bodyLower, "api_key_invalid") || strings.Contains(bodyLower, "invalid api key") || strings.Contains(bodyLower, "permission"))):
-			// Bad key -> trip across ALL models of this provider!
+			// Geçersiz anahtar -> bu sağlayıcının TÜM modellerinde devre dışı bırak!
 			if t.APIKey != "" {
 				f.trippedKey[t.Provider+"|"+t.APIKey] = fmt.Sprintf("HTTP %d geçersiz anahtar", httpErr.StatusCode)
 			} else {
@@ -339,16 +339,16 @@ func (f *FallbackScorer) tripOnError(t config.FallbackTarget, err error) {
 			}
 		case httpErr.StatusCode == http.StatusNotFound ||
 			(httpErr.StatusCode == http.StatusBadRequest && (strings.Contains(bodyLower, "not found") || strings.Contains(bodyLower, "not supported") || strings.Contains(bodyLower, "does not exist"))):
-			// Unknown/unsupported model -> trip across ALL keys of this provider!
+			// Bilinmeyen/desteklenmeyen model -> bu sağlayıcının TÜM anahtarlarında devre dışı bırak!
 			f.trippedModel[t.Provider+"|"+t.Model] = fmt.Sprintf("HTTP %d model desteklenmiyor", httpErr.StatusCode)
 		case httpErr.StatusCode == http.StatusTooManyRequests || httpErr.StatusCode >= 500:
-			// Quota/RPD/RPM or server error -> trip this specific (Provider, Model, Key) bucket.
+			// Kota/RPD/RPM veya sunucu hatası -> yalnızca bu (Sağlayıcı, Model, Anahtar) kovasını devre dışı bırak.
 			f.trippedTarget[targetKey(t)] = fmt.Sprintf("HTTP %d kota/sunucu sınırı", httpErr.StatusCode)
 		}
 		return
 	}
 
-	// Network timeout or dial error -> trip this target for the rest of the run.
+	// Ağ zaman aşımı veya bağlantı hatası -> bu hedefi çalışmanın geri kalanında devre dışı bırak.
 	var netErr net.Error
 	if errors.As(err, &netErr) || isConnectionRefused(err) {
 		f.trippedTarget[targetKey(t)] = "ağ hatası"
@@ -388,7 +388,7 @@ func isConnectionRefused(err error) bool {
 		strings.Contains(msg, "no such host")
 }
 
-// isOllamaReachable performs a fast 350ms TCP probe to check if local Ollama is listening.
+// isOllamaReachable yerel Ollama'nın dinleyip dinlemediğini kontrol etmek için hızlı 350ms TCP yoklaması yapar.
 func isOllamaReachable(rawEndpoint string) bool {
 	u, err := url.Parse(strings.TrimSpace(rawEndpoint))
 	if err != nil || u.Host == "" {

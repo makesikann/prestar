@@ -1,6 +1,6 @@
 package config
 
-// PresetOrder returns the deterministic display order of built-in balanced v0.2 radars.
+// PresetOrder, yerleşik dengeli v0.2 radarlarının deterministik gösterim sırasını döndürür.
 func PresetOrder() []string {
 	return []string{
 		"systems-infra",
@@ -12,12 +12,12 @@ func PresetOrder() []string {
 	}
 }
 
-// LegacyPresetNames returns v0.1 preset names replaced by the balanced v0.2 suite.
+// LegacyPresetNames, dengeli v0.2 setiyle değiştirilen eski v0.1 ön ayar adlarını döndürür.
 func LegacyPresetNames() []string {
 	return []string{"early-ai-cli", "devtools-watch"}
 }
 
-// Presets returns the 6 balanced built-in radar profiles across engineering domains.
+// Presets, farklı mühendislik alanlarına yayılmış 6 dengeli yerleşik radar profilini döndürür.
 func Presets() map[string]RadarConfig {
 	return map[string]RadarConfig{
 		"systems-infra": {

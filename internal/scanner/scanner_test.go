@@ -98,7 +98,7 @@ func TestTwoPassScanDeduplicatesLLMAndUpdatesVelocity(t *testing.T) {
 		t.Fatalf("expected 1 qualified and 1 LLM call, got qualified=%d calls=%d", len(rep1.NewQualified), scorer.calls)
 	}
 
-	// Pass 2: 6 hours later, stars increased from 20 -> 44, LLM calls must remain 1!
+	// 2. geçiş: 6 saat sonra yıldızlar 20 -> 44 oldu, LLM çağrısı 1'de kalmalı!
 	atomic.StoreInt32(&pass, 1)
 	t2 := t1.Add(6 * time.Hour)
 	rep2, err := Run(context.Background(), cfg, st, gh, scorer, ScanOptions{RadarName: "devtools-cli", Now: t2})
@@ -253,7 +253,7 @@ func TestZeroLossUnscoredSaveAndRescoreUnscoredOnly(t *testing.T) {
 	}
 	defer func() { _ = st.Close() }()
 
-	// Pre-populate 1 already-scored repo so we verify OnlyUnscored=true ignores it.
+	// OnlyUnscored=true'nun bunu yok saydığını doğrulamak için 1 adet puanlanmış repo önceden ekle.
 	now := time.Now().UTC()
 	if err := st.SaveNewRepo(context.Background(), &store.Repo{
 		FullName:      "org/already-scored",
@@ -287,7 +287,7 @@ func TestZeroLossUnscoredSaveAndRescoreUnscoredOnly(t *testing.T) {
 		t.Fatalf("expected unscored repo saved with cached ReadmeExcerpt, got %+v", saved)
 	}
 
-	// Now quota recovers: Rescore with OnlyUnscored=true must ONLY touch org/saved-on-429 (1 repo), NOT org/already-scored!
+	// Kota kurtarıldı: OnlyUnscored=true ile Rescore YALNIZCA org/saved-on-429 reposuna dokunmalı (1 repo), org/already-scored'a değil!
 	goodScorer := &countingScorer{}
 	resRep, err := Rescore(context.Background(), cfg, st, gh, goodScorer, RescoreOptions{OnlyUnscored: true})
 	if err != nil {

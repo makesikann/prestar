@@ -17,7 +17,7 @@ import (
 
 const LocalConfigName = "prestar.toml"
 
-// Config holds all global, LLM, filtering, and radar settings for prestar.
+// Config, prestar için tüm global, LLM, filtreleme ve radar ayarlarını tutar.
 type Config struct {
 	Language    string                 `toml:"language"`
 	GitHubToken string                 `toml:"github_token"`
@@ -27,7 +27,7 @@ type Config struct {
 	Radars      map[string]RadarConfig `toml:"radars"`
 }
 
-// LLMConfig configures the scoring provider, 3D fallback matrix, RPD batching, and concurrency.
+// LLMConfig, puanlama sağlayıcısını, 3D yedekleme matrisini, RPD toplu işleme ve eşzamanlılık ayarlarını yapılandırır.
 type LLMConfig struct {
 	Provider              string   `toml:"provider"`
 	FallbackProviders     []string `toml:"fallback_providers,omitempty"`
@@ -56,7 +56,7 @@ type LLMConfig struct {
 	OllamaEndpoint   string   `toml:"ollama_endpoint"`
 }
 
-// DefaultsConfig defines global pre-LLM filter and scoring thresholds.
+// DefaultsConfig, LLM öncesi global filtre ve puanlama eşiklerini tanımlar.
 type DefaultsConfig struct {
 	MinScore           int  `toml:"min_score"`
 	MinReadmeChars     int  `toml:"min_readme_chars"`
@@ -65,7 +65,7 @@ type DefaultsConfig struct {
 	RequireCIOrRelease bool `toml:"require_ci_or_release"`
 }
 
-// RadarConfig defines a named GitHub search and scoring profile.
+// RadarConfig, adlandırılmış bir GitHub arama ve puanlama profilini tanımlar.
 type RadarConfig struct {
 	Enabled           bool     `toml:"enabled"`
 	Description       string   `toml:"description"`
@@ -89,7 +89,7 @@ type RadarConfig struct {
 	RequireCIOrRelease *bool `toml:"require_ci_or_release,omitempty"`
 }
 
-// NamedRadar pairs a radar profile name with its configuration.
+// NamedRadar, bir radar profil adını yapılandırmasıyla eşleştirir.
 type NamedRadar struct {
 	Name  string
 	Radar RadarConfig
@@ -171,26 +171,26 @@ func baseDefaults() *Config {
 	}
 }
 
-// DefaultConfig returns a fresh configuration populated with starter radar presets.
+// DefaultConfig, başlangıç radar ön ayarlarıyla doldurulmuş yeni bir yapılandırma döndürür.
 func DefaultConfig() *Config {
 	cfg := baseDefaults()
 	cfg.Radars = Presets()
 	return cfg
 }
 
-// GlobalDir returns ~/.config/prestar (or PRESTAR_CONFIG_DIR when set).
+// GlobalDir, ~/.config/prestar dizinini döndürür (ayarlanmışsa PRESTAR_CONFIG_DIR değerini kullanır).
 func GlobalDir() (string, error) {
 	if override := strings.TrimSpace(os.Getenv("PRESTAR_CONFIG_DIR")); override != "" {
 		return override, nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", fmt.Errorf("resolve home directory: %w", err)
+		return "", fmt.Errorf("ev dizini çözümlenemedi: %w", err)
 	}
 	return filepath.Join(home, ".config", "prestar"), nil
 }
 
-// GlobalConfigPath returns ~/.config/prestar/config.toml.
+// GlobalConfigPath, ~/.config/prestar/config.toml yolunu döndürür.
 func GlobalConfigPath() (string, error) {
 	dir, err := GlobalDir()
 	if err != nil {
@@ -199,7 +199,7 @@ func GlobalConfigPath() (string, error) {
 	return filepath.Join(dir, "config.toml"), nil
 }
 
-// DefaultDBPath returns ~/.config/prestar/prestar.db.
+// DefaultDBPath, ~/.config/prestar/prestar.db yolunu döndürür.
 func DefaultDBPath() (string, error) {
 	dir, err := GlobalDir()
 	if err != nil {
@@ -208,7 +208,7 @@ func DefaultDBPath() (string, error) {
 	return filepath.Join(dir, "prestar.db"), nil
 }
 
-// ResolvePath determines which config file to use: explicit > ./prestar.toml > global.
+// ResolvePath, hangi yapılandırma dosyasının kullanılacağını belirler: açıkça belirtilen > ./prestar.toml > global.
 func ResolvePath(explicitPath string) (string, bool, error) {
 	if strings.TrimSpace(explicitPath) != "" {
 		_, err := os.Stat(explicitPath)
@@ -218,13 +218,13 @@ func ResolvePath(explicitPath string) (string, bool, error) {
 		if os.IsNotExist(err) {
 			return explicitPath, false, nil
 		}
-		return "", false, fmt.Errorf("stat config %q: %w", explicitPath, err)
+		return "", false, fmt.Errorf("yapılandırma dosyası kontrol edilemedi %q: %w", explicitPath, err)
 	}
 
 	if _, err := os.Stat(LocalConfigName); err == nil {
 		return LocalConfigName, true, nil
 	} else if !os.IsNotExist(err) {
-		return "", false, fmt.Errorf("stat local config %q: %w", LocalConfigName, err)
+		return "", false, fmt.Errorf("yerel yapılandırma dosyası kontrol edilemedi %q: %w", LocalConfigName, err)
 	}
 
 	globalPath, err := GlobalConfigPath()
@@ -236,11 +236,11 @@ func ResolvePath(explicitPath string) (string, bool, error) {
 	} else if os.IsNotExist(err) {
 		return globalPath, false, nil
 	} else {
-		return "", false, fmt.Errorf("stat global config %q: %w", globalPath, err)
+		return "", false, fmt.Errorf("global yapılandırma dosyası kontrol edilemedi %q: %w", globalPath, err)
 	}
 }
 
-// Load reads configuration from disk, or returns DefaultConfig when no file exists.
+// Load, yapılandırmayı diskten okur; dosya yoksa DefaultConfig döndürür.
 func Load(explicitPath string) (*Config, string, bool, error) {
 	path, exists, err := ResolvePath(explicitPath)
 	if err != nil {
@@ -252,12 +252,12 @@ func Load(explicitPath string) (*Config, string, bool, error) {
 
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, path, true, fmt.Errorf("read config %q: %w", path, err)
+		return nil, path, true, fmt.Errorf("yapılandırma okunamadı %q: %w", path, err)
 	}
 
 	cfg := baseDefaults()
 	if err := toml.Unmarshal(data, cfg); err != nil {
-		return nil, path, true, fmt.Errorf("parse config %q: %w", path, err)
+		return nil, path, true, fmt.Errorf("yapılandırma ayrıştırılamadı %q: %w", path, err)
 	}
 	if cfg.Radars == nil {
 		cfg.Radars = map[string]RadarConfig{}
@@ -288,10 +288,10 @@ func Load(explicitPath string) (*Config, string, bool, error) {
 	return cfg, path, true, nil
 }
 
-// Save writes the configuration to disk atomically as TOML.
+// Save, yapılandırmayı TOML olarak diske atomik şekilde yazar.
 func Save(path string, cfg *Config) error {
 	if cfg == nil {
-		return fmt.Errorf("cannot save nil config")
+		return fmt.Errorf("boş (nil) yapılandırma kaydedilemez")
 	}
 	dir := filepath.Dir(path)
 	if dir == "" {
@@ -299,17 +299,17 @@ func Save(path string, cfg *Config) error {
 	}
 	if dir != "." {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("create config dir %q: %w", dir, err)
+			return fmt.Errorf("yapılandırma dizini oluşturulamadı %q: %w", dir, err)
 		}
 	}
 	data, err := toml.Marshal(cfg)
 	if err != nil {
-		return fmt.Errorf("marshal config: %w", err)
+		return fmt.Errorf("yapılandırma serileştirilemedi: %w", err)
 	}
 
 	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
 	if err != nil {
-		return fmt.Errorf("write config %q: %w", path, err)
+		return fmt.Errorf("yapılandırma yazılamadı %q: %w", path, err)
 	}
 	tmpName := tmp.Name()
 	renamed := false
@@ -321,17 +321,17 @@ func Save(path string, cfg *Config) error {
 	}()
 
 	if _, err := tmp.Write(data); err != nil {
-		return fmt.Errorf("write config %q: %w", path, err)
+		return fmt.Errorf("yapılandırma yazılamadı %q: %w", path, err)
 	}
 	if err := tmp.Sync(); err != nil {
-		return fmt.Errorf("write config %q: %w", path, err)
+		return fmt.Errorf("yapılandırma yazılamadı %q: %w", path, err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("write config %q: %w", path, err)
+		return fmt.Errorf("yapılandırma yazılamadı %q: %w", path, err)
 	}
 	_ = os.Chmod(tmpName, 0o600)
 	if err := os.Rename(tmpName, path); err != nil {
-		return fmt.Errorf("write config %q: %w", path, err)
+		return fmt.Errorf("yapılandırma yazılamadı %q: %w", path, err)
 	}
 	renamed = true
 	return nil
@@ -353,7 +353,7 @@ func defaultGHTokenLookup() string {
 	return strings.TrimSpace(string(out))
 }
 
-// EffectiveGitHubToken resolves GITHUB_TOKEN > GH_TOKEN > config.github_token > `gh auth token`.
+// EffectiveGitHubToken, GITHUB_TOKEN > GH_TOKEN > config.github_token > `gh auth token` sırasıyla anahtarı çözümler.
 func (c *Config) EffectiveGitHubToken() string {
 	if v := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); v != "" {
 		return v
@@ -370,7 +370,7 @@ func (c *Config) EffectiveGitHubToken() string {
 	return ghTokenCached
 }
 
-// GitHubTokenSource returns "env", "config", "gh-cli", or "" depending on where the active token originates.
+// GitHubTokenSource, etkin anahtarın kaynağına göre "env", "config", "gh-cli" veya "" döndürür.
 func (c *Config) GitHubTokenSource() string {
 	if strings.TrimSpace(os.Getenv("GITHUB_TOKEN")) != "" || strings.TrimSpace(os.Getenv("GH_TOKEN")) != "" {
 		return "env"
@@ -384,7 +384,7 @@ func (c *Config) GitHubTokenSource() string {
 	return ""
 }
 
-// EffectiveDBPath resolves PRESTAR_DB_PATH > config.db_path > ~/.config/prestar/prestar.db.
+// EffectiveDBPath, PRESTAR_DB_PATH > config.db_path > ~/.config/prestar/prestar.db sırasıyla yolu çözümler.
 func (c *Config) EffectiveDBPath() (string, error) {
 	if v := strings.TrimSpace(os.Getenv("PRESTAR_DB_PATH")); v != "" {
 		return v, nil
@@ -395,7 +395,7 @@ func (c *Config) EffectiveDBPath() (string, error) {
 	return DefaultDBPath()
 }
 
-// EffectiveAPIKey resolves the primary API key for a provider (Env > Config).
+// EffectiveAPIKey, bir sağlayıcı için birincil API anahtarını çözümler (Env > Config).
 func (c *Config) EffectiveAPIKey(provider string) string {
 	keys := c.EffectiveAPIKeys(provider)
 	if len(keys) == 0 {
@@ -404,7 +404,7 @@ func (c *Config) EffectiveAPIKey(provider string) string {
 	return keys[0].Key
 }
 
-// EffectiveOllamaEndpoint resolves OLLAMA_ENDPOINT > config.llm.ollama_endpoint > default.
+// EffectiveOllamaEndpoint, OLLAMA_ENDPOINT > config.llm.ollama_endpoint > varsayılan sırasıyla adresi çözümler.
 func (c *Config) EffectiveOllamaEndpoint() string {
 	if v := strings.TrimSpace(os.Getenv("OLLAMA_ENDPOINT")); v != "" {
 		return v
@@ -415,12 +415,12 @@ func (c *Config) EffectiveOllamaEndpoint() string {
 	return "http://localhost:11434/v1"
 }
 
-// SelectRadars returns either a single named radar (even if disabled) or all enabled radars sorted by name.
+// SelectRadars, adlandırılmış tek bir radarı (devre dışı olsa bile) veya ada göre sıralanmış tüm etkin radarları döndürür.
 func (c *Config) SelectRadars(onlyName string) ([]NamedRadar, error) {
 	if name := strings.TrimSpace(onlyName); name != "" {
 		r, ok := c.Radars[name]
 		if !ok {
-			return nil, fmt.Errorf("unknown radar %q", name)
+			return nil, fmt.Errorf("bilinmeyen radar %q", name)
 		}
 		return []NamedRadar{{Name: name, Radar: r}}, nil
 	}
@@ -440,7 +440,7 @@ func (c *Config) SelectRadars(onlyName string) ([]NamedRadar, error) {
 	return out, nil
 }
 
-// SetValue updates a configuration key using cmt-style key names.
+// SetValue, cmt tarzı anahtar adlarını kullanarak bir yapılandırma değerini günceller.
 func (c *Config) SetValue(key, value string) error {
 	k := strings.ToLower(strings.TrimSpace(key))
 	v := strings.TrimSpace(value)
@@ -448,7 +448,7 @@ func (c *Config) SetValue(key, value string) error {
 	switch k {
 	case "language":
 		if v == "" {
-			return fmt.Errorf("language cannot be empty")
+			return fmt.Errorf("language boş olamaz")
 		}
 		c.Language = v
 	case "github-token", "github_token":
@@ -461,14 +461,14 @@ func (c *Config) SetValue(key, value string) error {
 		case "gemini", "openai", "groq", "ollama", "anthropic", "none":
 			c.SetPrimaryProvider(p)
 		default:
-			return fmt.Errorf("unsupported provider %q (expected gemini, openai, groq, ollama, anthropic, or none)", v)
+			return fmt.Errorf("desteklenmeyen sağlayıcı %q (beklenen: gemini, openai, groq, ollama, anthropic veya none)", v)
 		}
 	case "model":
 		if v == "" {
-			return fmt.Errorf("model cannot be empty")
+			return fmt.Errorf("model boş olamaz")
 		}
 		c.LLM.Model = v
-		// Also promote this model to the front of the active provider's model chain.
+		// Bu modeli etkin sağlayıcının model zincirinin başına da taşı.
 		curModels := c.EffectiveModels(c.LLM.Provider)
 		_ = c.SetProviderModels(c.LLM.Provider, append([]string{v}, curModels...))
 	case "fallback-providers", "fallback_providers":
@@ -485,7 +485,7 @@ func (c *Config) SetValue(key, value string) error {
 				case "gemini", "openai", "groq", "ollama", "anthropic":
 					list = append(list, p)
 				default:
-					return fmt.Errorf("unsupported fallback provider %q", item)
+					return fmt.Errorf("desteklenmeyen yedek sağlayıcı %q", item)
 				}
 			}
 			c.LLM.FallbackProviders = dedupeStrings(list)
@@ -503,31 +503,31 @@ func (c *Config) SetValue(key, value string) error {
 	case "save-unscored-on-failure", "save_unscored_on_failure":
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			return fmt.Errorf("save-unscored-on-failure must be true or false")
+			return fmt.Errorf("save-unscored-on-failure true veya false olmalıdır")
 		}
 		c.LLM.SaveUnscoredOnFailure = b
 	case "concurrency":
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 32 {
-			return fmt.Errorf("concurrency must be an integer between 1 and 32")
+			return fmt.Errorf("concurrency 1 ile 32 arasında bir tam sayı olmalıdır")
 		}
 		c.LLM.Concurrency = n
 	case "llm-batch-size", "llm_batch_size", "batch-size", "batch_size":
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 15 {
-			return fmt.Errorf("llm-batch-size must be an integer between 1 and 15")
+			return fmt.Errorf("llm-batch-size 1 ile 15 arasında bir tam sayı olmalıdır")
 		}
 		c.LLM.BatchSize = n
 	case "max-repos-per-scan", "max_repos_per_scan":
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 || n > 500 {
-			return fmt.Errorf("max-repos-per-scan must be an integer between 0 and 500")
+			return fmt.Errorf("max-repos-per-scan 0 ile 500 arasında bir tam sayı olmalıdır")
 		}
 		c.LLM.MaxReposPerScan = n
 	case "request-delay-ms", "request_delay_ms":
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 || n > 60000 {
-			return fmt.Errorf("request-delay-ms must be an integer between 0 and 60000")
+			return fmt.Errorf("request-delay-ms 0 ile 60000 arasında bir tam sayı olmalıdır")
 		}
 		c.LLM.RequestDelayMs = n
 	case "api-key", "gemini-api-key", "gemini_api_key":
@@ -545,42 +545,42 @@ func (c *Config) SetValue(key, value string) error {
 	case "min-score", "min_score":
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 10 {
-			return fmt.Errorf("min-score must be an integer between 1 and 10")
+			return fmt.Errorf("min-score 1 ile 10 arasında bir tam sayı olmalıdır")
 		}
 		c.Defaults.MinScore = n
 	case "min-readme-chars", "min_readme_chars":
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 {
-			return fmt.Errorf("min-readme-chars must be a non-negative integer")
+			return fmt.Errorf("min-readme-chars negatif olmayan bir tam sayı olmalıdır")
 		}
 		c.Defaults.MinReadmeChars = n
 	case "readme-max-chars", "readme_max_chars":
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 100 {
-			return fmt.Errorf("readme-max-chars must be >= 100")
+			return fmt.Errorf("readme-max-chars >= 100 olmalıdır")
 		}
 		c.Defaults.ReadmeMaxChars = n
 	case "require-license", "require_license":
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			return fmt.Errorf("require-license must be true or false")
+			return fmt.Errorf("require-license true veya false olmalıdır")
 		}
 		c.Defaults.RequireLicense = b
 	case "require-ci-or-release", "require_ci_or_release":
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			return fmt.Errorf("require-ci-or-release must be true or false")
+			return fmt.Errorf("require-ci-or-release true veya false olmalıdır")
 		}
 		c.Defaults.RequireCIOrRelease = b
 	default:
-		return fmt.Errorf("unknown config key %q", key)
+		return fmt.Errorf("bilinmeyen yapılandırma anahtarı %q", key)
 	}
 	return nil
 }
 
-// SyncPresets merges the 6 built-in balanced radar presets into the config.
-// When replace is true, existing preset entries are overwritten with latest defaults
-// and legacy v0.1 starter presets (early-ai-cli, devtools-watch) are removed.
+// SyncPresets, 6 yerleşik dengeli radar ön ayarını yapılandırmayla birleştirir.
+// replace true olduğunda mevcut ön ayarlar en güncel varsayılanlarla üzerine yazılır
+// ve eski v0.1 başlangıç ön ayarları (early-ai-cli, devtools-watch) kaldırılır.
 func (c *Config) SyncPresets(replace bool) (added, updated, removed []string) {
 	if c.Radars == nil {
 		c.Radars = map[string]RadarConfig{}

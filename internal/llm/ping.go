@@ -8,7 +8,7 @@ import (
 	"github.com/makesikann/prestar/internal/config"
 )
 
-// ProbeResult captures the outcome of a live end-to-end LLM target health check.
+// ProbeResult canlı uçtan uca LLM hedef sağlık kontrolünün sonucunu tutar.
 type ProbeResult struct {
 	Target   config.FallbackTarget
 	OK       bool
@@ -18,8 +18,8 @@ type ProbeResult struct {
 	Error    string
 }
 
-// ProbeTarget sends a lightweight (~100 token) end-to-end structured JSON scoring request
-// to verify endpoint connectivity, authentication, model validity, and JSON schema parsing.
+// ProbeTarget uç nokta bağlantısını, kimlik doğrulamayı, model geçerliliğini ve JSON şema ayrıştırmasını
+// doğrulamak için hafif (~100 token) bir uçtan uca yapılandırılmış JSON puanlama isteği gönderir.
 func ProbeTarget(ctx context.Context, t config.FallbackTarget) ProbeResult {
 	probeCtx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()

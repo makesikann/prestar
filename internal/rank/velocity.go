@@ -7,7 +7,7 @@ import (
 	"github.com/makesikann/prestar/internal/store"
 )
 
-// InitialVelocity computes age-based star velocity (stars / max(age_days, 1.0)) on first discovery.
+// InitialVelocity, ilk keşifte yaşa dayalı yıldız hızını (stars / max(age_days, 1.0)) hesaplar.
 func InitialVelocity(stars int, repoCreatedAt, now time.Time) (float64, string) {
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -20,8 +20,8 @@ func InitialVelocity(stars int, repoCreatedAt, now time.Time) (float64, string) 
 	return round2(vel), store.VelocitySourceAge
 }
 
-// CalculateVelocity computes real snapshot delta velocity (Δstars / Δdays) when a snapshot
-// at least 3 hours old exists; otherwise falls back to InitialVelocity.
+// CalculateVelocity, en az 3 saat eski bir anlık görüntü varsa gerçek delta hızını (Δstars / Δdays)
+// hesaplar; aksi takdirde InitialVelocity değerine düşer.
 func CalculateVelocity(currentStars int, repoCreatedAt, now time.Time, snapshots []store.Snapshot) (float64, string) {
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -65,7 +65,7 @@ func CalculateVelocity(currentStars int, repoCreatedAt, now time.Time, snapshots
 	return round2(vel), store.VelocitySourceSnapshot
 }
 
-// ComputeRank returns the composite Prestar Rank balancing LLM quality and star velocity.
+// ComputeRank, LLM kalitesi ve yıldız hızını dengeleyen bileşik Prestar Rank puanını döndürür.
 func ComputeRank(llmScore int, velocityPerDay float64) float64 {
 	return store.ComputeRankScore(llmScore, velocityPerDay)
 }

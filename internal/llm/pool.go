@@ -7,21 +7,21 @@ import (
 	"time"
 )
 
-// BatchResult pairs a ScoreInput with its ScoreResult or error.
+// BatchResult bir ScoreInput değerini ilgili ScoreResult veya hatasıyla eşleştirir.
 type BatchResult struct {
 	Input  ScoreInput
 	Result ScoreResult
 	Err    error
 }
 
-// BatchOptions controls RPD-saving multi-repo packet size, concurrency, and pacing.
+// BatchOptions RPD tasarrufu sağlayan çoklu repo paket boyutunu, eşzamanlılığı ve istek aralığını denetler.
 type BatchOptions struct {
 	Concurrency  int
 	BatchSize    int
 	RequestDelay time.Duration
 }
 
-// ScoreBatch evaluates inputs concurrently (1 repo per call unless ScoreBatchWithOptions is used).
+// ScoreBatch girdileri eşzamanlı olarak değerlendirir (ScoreBatchWithOptions kullanılmadıkça varsayılan paket boyutu 8'dir).
 func ScoreBatch(ctx context.Context, scorer Scorer, concurrency int, inputs []ScoreInput) []BatchResult {
 	res, _ := ScoreBatchWithOptions(ctx, scorer, BatchOptions{
 		Concurrency: concurrency,
@@ -30,8 +30,8 @@ func ScoreBatch(ctx context.Context, scorer Scorer, concurrency int, inputs []Sc
 	return res
 }
 
-// ScoreBatchWithOptions evaluates inputs in comparative multi-repo chunks (when supported by MultiScorer)
-// and returns both per-item results and the total number of LLM calls (RPD) made.
+// ScoreBatchWithOptions girdileri karşılaştırmalı çoklu repo parçaları halinde değerlendirir (MultiScorer destekliyorsa)
+// ve hem öğe bazlı sonuçları hem de yapılan toplam LLM çağrısı (RPD) sayısını döndürür.
 func ScoreBatchWithOptions(ctx context.Context, scorer Scorer, opts BatchOptions, inputs []ScoreInput) ([]BatchResult, int) {
 	if len(inputs) == 0 {
 		return nil, 0
@@ -100,7 +100,7 @@ func ScoreBatchWithOptions(ctx context.Context, scorer Scorer, opts BatchOptions
 							if sr, ok := mapped[in.FullName]; ok {
 								results[pkt.startIdx+offset] = BatchResult{Input: in, Result: sr}
 							} else {
-								// Single-item fallback if LLM omitted one repo from the JSON array
+								// LLM JSON dizisinden bir repoyu atladıysa tekli öğe fallback'i yap
 								atomic.AddInt32(&rpdCalls, 1)
 								singleRes, singleErr := scorer.Score(ctx, in)
 								results[pkt.startIdx+offset] = BatchResult{Input: in, Result: singleRes, Err: singleErr}
@@ -108,8 +108,8 @@ func ScoreBatchWithOptions(ctx context.Context, scorer Scorer, opts BatchOptions
 						}
 						continue
 					}
-					// If multi-call failed completely, record the batch error for items in this packet
-					// without burning N extra RPD calls on a rate-limited endpoint.
+					// Çoklu çağrı tamamen başarısız olursa hız sınırlı bir uç noktada N ekstra RPD çağrısı
+					// harcamadan bu paketteki öğelere toplu hatayı kaydet.
 					for offset, in := range slice {
 						results[pkt.startIdx+offset] = BatchResult{Input: in, Err: err}
 					}

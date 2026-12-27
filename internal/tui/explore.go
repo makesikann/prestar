@@ -64,7 +64,7 @@ type rescoreFinishedMsg struct {
 	err    error
 }
 
-// ExploreModel is the split-pane Bubble Tea TUI for reviewing and triaging repos.
+// ExploreModel repoları incelemek ve yönetmek için bölünmüş panelli Bubble Tea TUI arayüzüdür.
 type ExploreModel struct {
 	cfgPath     string
 	cfg         *config.Config
@@ -90,12 +90,12 @@ type ExploreModel struct {
 	errMsg      string
 }
 
-// NewExploreModel creates a new split-pane ExploreModel.
+// NewExploreModel yeni bir bölünmüş panelli ExploreModel oluşturur.
 func NewExploreModel(cfg *config.Config, st *store.Store) ExploreModel {
 	return NewExploreModelWithPath("", cfg, st)
 }
 
-// NewExploreModelWithPath creates a split-pane ExploreModel bound to configPath for live 'c' settings editing.
+// NewExploreModelWithPath canlı 'c' ayar düzenlemesi için configPath'e bağlı bir ExploreModel oluşturur.
 func NewExploreModelWithPath(cfgPath string, cfg *config.Config, st *store.Store) ExploreModel {
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
@@ -358,7 +358,7 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.loadReposCmd()
 		case "m":
 			if m.isSignalsMode() && !m.hasScoredRepos() {
-				m.toast = "signals modunda puan barajı kullanılmıyor (ivme ve sinyaller aktif)"
+				m.toast = "sinyal modunda puan barajı kullanılmıyor (ivme ve sinyaller aktif)"
 				return m, nil
 			}
 			nextMin := minScores[0]
@@ -390,10 +390,10 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if len(m.repos) > 0 {
 				cur := m.repos[m.cursor]
 				nextStatus := store.StatusDismissed
-				msgText := fmt.Sprintf("Gizlendi: %s (DISMISSED sekmesinde)", cur.FullName)
+				msgText := fmt.Sprintf("Gizlendi: %s (GİZLİ sekmesinde)", cur.FullName)
 				if cur.Status == store.StatusDismissed {
 					nextStatus = store.StatusNew
-					msgText = fmt.Sprintf("Geri alındı (NEW): %s", cur.FullName)
+					msgText = fmt.Sprintf("Geri alındı (YENİ): %s", cur.FullName)
 				}
 				if err := m.store.UpdateStatus(context.Background(), cur.FullName, nextStatus); err != nil {
 					m.errMsg = err.Error()
@@ -409,13 +409,13 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				switch cur.Status {
 				case store.StatusNew:
 					nextStatus = store.StatusSeen
-					msgText = fmt.Sprintf("Okundu: %s (ALL sekmesinde)", cur.FullName)
+					msgText = fmt.Sprintf("Okundu: %s (TÜMÜ sekmesinde)", cur.FullName)
 				case store.StatusSeen:
 					nextStatus = store.StatusNew
-					msgText = fmt.Sprintf("Okunmadı (NEW): %s", cur.FullName)
+					msgText = fmt.Sprintf("Okunmadı (YENİ): %s", cur.FullName)
 				case store.StatusDismissed:
 					nextStatus = store.StatusNew
-					msgText = fmt.Sprintf("Geri alındı (NEW): %s", cur.FullName)
+					msgText = fmt.Sprintf("Geri alındı (YENİ): %s", cur.FullName)
 				default:
 					m.toast = "Favori repo — favoriden çıkarmak için 'b' kullanın"
 					return m, nil
@@ -451,7 +451,7 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.toast = "Okunmamış yeni repo yok"
 				return m, nil
 			}
-			m.toast = fmt.Sprintf("%d repo okundu olarak işaretlendi (ALL sekmesinde)", marked)
+			m.toast = fmt.Sprintf("%d repo okundu olarak işaretlendi (TÜMÜ sekmesinde)", marked)
 			return m, m.loadReposCmd()
 		case "enter", "o":
 			if len(m.repos) > 0 {
@@ -505,21 +505,22 @@ func (m ExploreModel) View() string {
 
 	var tabs []string
 	for i, t := range statusTabs {
+		label := statusTabLabel(t)
 		if i == m.tabIdx {
-			tabs = append(tabs, tuiTabActive.Render(strings.ToUpper(t)))
+			tabs = append(tabs, tuiTabActive.Render(label))
 		} else {
-			tabs = append(tabs, tuiTabInactive.Render(strings.ToUpper(t)))
+			tabs = append(tabs, tuiTabInactive.Render(label))
 		}
 	}
-	radarLabel := "all"
+	radarLabel := "tümü"
 	if m.radarNames[m.radarIdx] != "" {
 		radarLabel = m.radarNames[m.radarIdx]
 	}
 	var metaBar string
 	if m.isSignalsMode() {
-		metaBar = fmt.Sprintf("radar:%s · sort:%s · signals · (%d)", radarLabel, sortModes[m.sortIdx], len(m.repos))
+		metaBar = fmt.Sprintf("radar:%s · sıra:%s · sinyal · (%d)", radarLabel, sortModes[m.sortIdx], len(m.repos))
 	} else {
-		metaBar = fmt.Sprintf("radar:%s · sort:%s · ai:%d+ · (%d)", radarLabel, sortModes[m.sortIdx], m.minScore, len(m.repos))
+		metaBar = fmt.Sprintf("radar:%s · sıra:%s · ai:%d+ · (%d)", radarLabel, sortModes[m.sortIdx], m.minScore, len(m.repos))
 	}
 	if !m.searching && m.searchInput.Value() != "" {
 		metaBar += fmt.Sprintf(" · ara:%q", m.searchInput.Value())
@@ -724,7 +725,7 @@ func (m ExploreModel) renderRightPane(maxW int) string {
 	if len(r.LLMTags) > 0 {
 		b.WriteString(tuiDim.Render("Etiketler: " + strings.Join(r.LLMTags, ", ")))
 	} else if r.ScoredAt == nil && len(r.Topics) > 0 {
-		b.WriteString(tuiDim.Render("Topics: "+strings.Join(r.Topics, ", ")) + "\n")
+		b.WriteString(tuiDim.Render("Konular: "+strings.Join(r.Topics, ", ")) + "\n")
 	}
 	if r.ScoredAt == nil && !signalsMode {
 		b.WriteString("\n" + tuiDim.Render("İpucu: Bu adayı puanlamak için 'u' kullanabilirsiniz."))
@@ -775,13 +776,28 @@ func maxInt(a, b int) int {
 	return b
 }
 
-// RunExplore launches the interactive split-pane Bubble Tea TUI.
+func statusTabLabel(status string) string {
+	switch status {
+	case store.StatusNew:
+		return "YENİ"
+	case store.StatusBookmarked:
+		return "FAVORİ"
+	case "all":
+		return "TÜMÜ"
+	case store.StatusDismissed:
+		return "GİZLİ"
+	default:
+		return strings.ToUpper(status)
+	}
+}
+
+// RunExplore etkileşimli bölünmüş panelli Bubble Tea TUI arayüzünü başlatır.
 func RunExplore(cfg *config.Config, st *store.Store) error {
 	cfgPath, _, _ := config.ResolvePath("")
 	return RunExploreWithPath(cfgPath, cfg, st)
 }
 
-// RunExploreWithPath launches the interactive split-pane TUI bound to an explicit config.toml path.
+// RunExploreWithPath belirtilen config.toml dosyasına bağlı etkileşimli bölünmüş panelli TUI arayüzünü başlatır.
 func RunExploreWithPath(cfgPath string, cfg *config.Config, st *store.Store) error {
 	p := tea.NewProgram(NewExploreModelWithPath(cfgPath, cfg, st), tea.WithAltScreen())
 	_, err := p.Run()

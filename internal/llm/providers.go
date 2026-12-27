@@ -23,7 +23,7 @@ var stockDefaults = map[string]string{
 	"ollama":    "qwen2.5:7b",
 }
 
-// HTTPStatusError represents a non-2xx HTTP response from an LLM provider.
+// HTTPStatusError bir LLM sağlayıcısından gelen 2xx dışı HTTP yanıtını temsil eder.
 type HTTPStatusError struct {
 	StatusCode int
 	Body       string
@@ -33,15 +33,15 @@ func (e *HTTPStatusError) Error() string {
 	return fmt.Sprintf("LLM HTTP %d: %s", e.StatusCode, e.Body)
 }
 
-// ResolveModel returns the configured model or the provider's stock default if empty
-// or still set to another provider's stock default.
+// ResolveModel yapılandırılmış modeli döndürür; boşsa veya başka bir sağlayıcının
+// varsayılan modeline ayarlıysa bu sağlayıcının varsayılan modelini döndürür.
 func ResolveModel(provider, configuredModel string) string {
 	p := strings.ToLower(strings.TrimSpace(provider))
 	m := strings.TrimSpace(configuredModel)
 	if m == "" {
 		return stockDefaults[p]
 	}
-	// Also treat legacy gemini-2.5-flash as a Gemini stock default when switching away from Gemini.
+	// Gemini'den başka sağlayıcıya geçerken eski gemini-2.5-flash değerini de varsayılan olarak kabul et.
 	if p != "gemini" && m == "gemini-2.5-flash" {
 		if def, ok := stockDefaults[p]; ok {
 			return def
@@ -57,7 +57,7 @@ func ResolveModel(provider, configuredModel string) string {
 	return m
 }
 
-// NewScorer constructs a 3D FallbackScorer from Config (or NoopScorer when forceNoLLM is true).
+// NewScorer Config üzerinden 3 boyutlu FallbackScorer oluşturur (forceNoLLM true ise NoopScorer döner).
 func NewScorer(cfg *config.Config, forceNoLLM bool) (Scorer, error) {
 	scorer, autoNoLLM, err := NewScorerOrNoop(cfg, forceNoLLM)
 	if err != nil {
@@ -70,8 +70,8 @@ func NewScorer(cfg *config.Config, forceNoLLM bool) (Scorer, error) {
 	return scorer, nil
 }
 
-// NewScorerOrNoop constructs a 3D FallbackScorer from Config, gracefully degrading to NoopScorer
-// (autoNoLLM=true) when no cloud API key or reachable local Ollama is configured.
+// NewScorerOrNoop Config üzerinden 3 boyutlu FallbackScorer oluşturur; bulut API anahtarı veya
+// erişilebilir yerel Ollama yapılandırılmadığında zarifçe NoopScorer'a (autoNoLLM=true) düşer.
 func NewScorerOrNoop(cfg *config.Config, forceNoLLM bool) (Scorer, bool, error) {
 	if forceNoLLM || cfg == nil {
 		return NoopScorer{}, false, nil
@@ -88,7 +88,7 @@ func NewScorerOrNoop(cfg *config.Config, forceNoLLM bool) (Scorer, bool, error) 
 
 	chain := cfg.BuildFallbackChain()
 
-	// Filter out unreachable local Ollama if it is only a secondary fallback (saves wasted probe during scan).
+	// Yerel Ollama yalnızca ikincil fallback ise ve erişilemiyorsa ele (tarama sırasında gereksiz yoklamayı önler).
 	var active []config.FallbackTarget
 	hasCloudTarget := false
 	for _, t := range chain {
@@ -108,7 +108,7 @@ func NewScorerOrNoop(cfg *config.Config, forceNoLLM bool) (Scorer, bool, error) 
 	return NewFallbackScorer(active), false, nil
 }
 
-// GeminiScorer calls Google Gemini/Gemma generateContent on v1beta.
+// GeminiScorer v1beta üzerinde Google Gemini/Gemma generateContent uç noktasını çağırır.
 type GeminiScorer struct {
 	APIKey     string
 	Model      string
@@ -174,7 +174,7 @@ func (g *GeminiScorer) complete(ctx context.Context, sysPrompt, userPrompt strin
 	}
 	var body map[string]any
 	if g.isGemmaModel() {
-		// Gemma models on v1beta work best with instructions embedded in user content and without responseMimeType.
+		// v1beta üzerindeki Gemma modelleri talimatlar kullanıcı içeriğine gömülü ve responseMimeType olmadan en iyi çalışır.
 		body = map[string]any{
 			"contents": []map[string]any{
 				{
@@ -219,15 +219,15 @@ func (g *GeminiScorer) complete(ctx context.Context, sysPrompt, userPrompt strin
 		} `json:"candidates"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return "", fmt.Errorf("decode gemini response: %w", err)
+		return "", fmt.Errorf("gemini yanıtı çözümlenemedi: %w", err)
 	}
 	if len(resp.Candidates) == 0 || len(resp.Candidates[0].Content.Parts) == 0 {
-		return "", fmt.Errorf("empty gemini response")
+		return "", fmt.Errorf("boş gemini yanıtı")
 	}
 	return resp.Candidates[0].Content.Parts[0].Text, nil
 }
 
-// OpenAICompatScorer calls /chat/completions for OpenAI, Groq, OpenRouter, and Ollama.
+// OpenAICompatScorer OpenAI, Groq, OpenRouter ve Ollama için /chat/completions uç noktasını çağırır.
 type OpenAICompatScorer struct {
 	ProviderName string
 	APIKey       string
@@ -283,7 +283,7 @@ func (o *OpenAICompatScorer) complete(ctx context.Context, sysPrompt, userPrompt
 
 	raw, err := postJSONWithRetry(ctx, o.HTTPClient, url, headers, body, o.FastFail)
 	if err != nil {
-		// Some OpenAI-compatible proxies (e.g. proxied Gemini/Claude gateways) reject response_format.
+		// Bazı OpenAI uyumlu proxy'ler (ör. proxy'lenmiş Gemini/Claude ağ geçitleri) response_format alanını reddeder.
 		if httpErr, ok := err.(*HTTPStatusError); ok && httpErr.StatusCode == http.StatusBadRequest &&
 			(strings.Contains(strings.ToLower(httpErr.Body), "response_format") || strings.Contains(strings.ToLower(httpErr.Body), "json_object")) {
 			delete(body, "response_format")
@@ -302,15 +302,15 @@ func (o *OpenAICompatScorer) complete(ctx context.Context, sysPrompt, userPrompt
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return "", fmt.Errorf("decode %s response: %w", o.ProviderName, err)
+		return "", fmt.Errorf("%s yanıtı çözümlenemedi: %w", o.ProviderName, err)
 	}
 	if len(resp.Choices) == 0 {
-		return "", fmt.Errorf("empty %s response", o.ProviderName)
+		return "", fmt.Errorf("boş %s yanıtı", o.ProviderName)
 	}
 	return resp.Choices[0].Message.Content, nil
 }
 
-// AnthropicScorer calls Anthropic /v1/messages.
+// AnthropicScorer Anthropic /v1/messages uç noktasını çağırır.
 type AnthropicScorer struct {
 	APIKey     string
 	Model      string
@@ -374,10 +374,10 @@ func (a *AnthropicScorer) complete(ctx context.Context, sysPrompt, userPrompt st
 		} `json:"content"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return "", fmt.Errorf("decode anthropic response: %w", err)
+		return "", fmt.Errorf("anthropic yanıtı çözümlenemedi: %w", err)
 	}
 	if len(resp.Content) == 0 {
-		return "", fmt.Errorf("empty anthropic response")
+		return "", fmt.Errorf("boş anthropic yanıtı")
 	}
 	return resp.Content[0].Text, nil
 }
@@ -388,12 +388,12 @@ func postJSONWithRetry(ctx context.Context, client *http.Client, reqURL string, 
 	}
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
-		return nil, fmt.Errorf("marshal LLM request: %w", err)
+		return nil, fmt.Errorf("LLM isteği serileştirilemedi: %w", err)
 	}
 
 	maxAttempts := 3
 	if fastFail {
-		// In multi-target fallback chains, fail immediately on 429/401/403/404 so the circuit breaker switches instantly.
+		// Çok hedefli fallback zincirlerinde devre kesicinin anında geçiş yapması için 429/401/403/404 durumunda hemen başarısız ol.
 		maxAttempts = 1
 	}
 
@@ -410,7 +410,7 @@ func postJSONWithRetry(ctx context.Context, client *http.Client, reqURL string, 
 
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(bodyBytes))
 		if err != nil {
-			return nil, fmt.Errorf("create LLM request: %w", err)
+			return nil, fmt.Errorf("LLM isteği oluşturulamadı: %w", err)
 		}
 		req.Header.Set("Content-Type", "application/json")
 		for k, v := range headers {
@@ -421,16 +421,16 @@ func postJSONWithRetry(ctx context.Context, client *http.Client, reqURL string, 
 		if err != nil {
 			var urlErr *url.Error
 			if errors.As(err, &urlErr) {
-				lastErr = fmt.Errorf("LLM request failed: %s %s: %w", urlErr.Op, redactURL(reqURL), urlErr.Err)
+				lastErr = fmt.Errorf("LLM isteği başarısız oldu: %s %s: %w", urlErr.Op, redactURL(reqURL), urlErr.Err)
 			} else {
-				lastErr = fmt.Errorf("LLM request failed: %w", err)
+				lastErr = fmt.Errorf("LLM isteği başarısız oldu: %w", err)
 			}
 			continue
 		}
 		raw, readErr := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		if readErr != nil {
-			lastErr = fmt.Errorf("read LLM response: %w", readErr)
+			lastErr = fmt.Errorf("LLM yanıtı okunamadı: %w", readErr)
 			continue
 		}
 

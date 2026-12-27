@@ -6,18 +6,18 @@ import (
 	"strings"
 )
 
-// AllProviders lists the supported LLM providers in canonical UI order.
+// AllProviders, desteklenen LLM sağlayıcılarını standart UI sırasıyla listeler.
 func AllProviders() []string {
 	return []string{"gemini", "groq", "openai", "anthropic", "ollama"}
 }
 
-// DefaultFallbackProviders returns the default secondary provider order.
+// DefaultFallbackProviders, varsayılan ikincil sağlayıcı sırasını döndürür.
 func DefaultFallbackProviders() []string {
 	return []string{"groq", "openai", "anthropic", "ollama"}
 }
 
-// DefaultProviderModels returns verified model fallback chains per provider.
-// Gemini order is calibrated to live Google AI Studio Dec 2026 quotas:
+// DefaultProviderModels, sağlayıcı başına doğrulanmış model yedekleme zincirlerini döndürür.
+// Gemini sırası canlı Google AI Studio Aralık 2026 kotalarına göre kalibre edilmiştir:
 // 3.5-flash-lite (500 RPD) -> 3.1-flash-lite (500 RPD) -> 3.8/3.6/2.5 -> Gemma 4 (14.4K RPD).
 func DefaultProviderModels(provider string) []string {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
@@ -53,7 +53,7 @@ func DefaultProviderModels(provider string) []string {
 	}
 }
 
-// KnownModelCatalog returns the full selectable model catalog for a provider in the TUI Settings Studio.
+// KnownModelCatalog, TUI Ayar Stüdyosunda bir sağlayıcı için seçilebilir tam model kataloğunu döndürür.
 func KnownModelCatalog(provider string) []string {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "gemini":
@@ -96,7 +96,7 @@ func KnownModelCatalog(provider string) []string {
 	}
 }
 
-// ModelQuotaHint returns a human-readable quota/capability badge for known models.
+// ModelQuotaHint, bilinen modeller için okunabilir bir kota/yetenek rozeti döndürür.
 func ModelQuotaHint(provider, model string) string {
 	switch strings.ToLower(strings.TrimSpace(model)) {
 	case "gemini-3.5-flash-lite":
@@ -131,24 +131,24 @@ func ModelQuotaHint(provider, model string) string {
 	}
 }
 
-// KeyEntry represents a resolved API key with its origin ("env" or "config").
+// KeyEntry, kaynağı ("env" veya "config") ile çözümlenmiş bir API anahtarını temsil eder.
 type KeyEntry struct {
 	Key    string
 	Source string
 }
 
-// FallbackTarget represents one concrete (Provider, Model, APIKey) execution step.
+// FallbackTarget, somut bir (Sağlayıcı, Model, APIKey) çalıştırma adımını temsil eder.
 type FallbackTarget struct {
 	Provider  string
 	Model     string
 	APIKey    string
 	KeySource string // "env" | "config" | "local"
-	KeyIndex  int    // 1-based index within the provider's key pool
+	KeyIndex  int    // sağlayıcının anahtar havuzu içindeki 1 tabanlı indeks
 	TotalKeys int
 	BaseURL   string
 }
 
-// MaskedKey returns a redacted preview of the target's API key.
+// MaskedKey, hedefin API anahtarının gizlenmiş bir önizlemesini döndürür.
 func (t FallbackTarget) MaskedKey() string {
 	if t.Provider == "ollama" {
 		return "lokal"
@@ -156,7 +156,7 @@ func (t FallbackTarget) MaskedKey() string {
 	return MaskSecret(t.APIKey)
 }
 
-// Label returns a concise identifier like "gemini/gemini-3.5-flash-lite#1".
+// Label, "gemini/gemini-3.5-flash-lite#1" gibi kısa bir tanımlayıcı döndürür.
 func (t FallbackTarget) Label() string {
 	if t.Provider == "ollama" {
 		return fmt.Sprintf("%s/%s", t.Provider, t.Model)
@@ -164,7 +164,7 @@ func (t FallbackTarget) Label() string {
 	return fmt.Sprintf("%s/%s#%d", t.Provider, t.Model, t.KeyIndex)
 }
 
-// MaskSecret redacts an API token/secret for safe terminal and TUI display.
+// MaskSecret, güvenli terminal ve TUI gösterimi için bir API anahtarını/sırrını gizler.
 func MaskSecret(s string) string {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -176,7 +176,7 @@ func MaskSecret(s string) string {
 	return s[:4] + "..." + s[len(s)-4:]
 }
 
-// EffectiveAPIKeys returns the ordered, deduplicated API key pool for a provider (Env > Config).
+// EffectiveAPIKeys, bir sağlayıcı için sıralı ve tekrarsız API anahtarı havuzunu döndürür (Env > Config).
 func (c *Config) EffectiveAPIKeys(provider string) []KeyEntry {
 	p := strings.ToLower(strings.TrimSpace(provider))
 	var multiEnv, singleEnv, legacySingle string
@@ -232,7 +232,7 @@ func (c *Config) EffectiveAPIKeys(provider string) []KeyEntry {
 	return out
 }
 
-// ConfigStoredKeys returns only the keys persisted in config.toml for a provider (excluding env vars).
+// ConfigStoredKeys, bir sağlayıcı için yalnızca config.toml içinde saklanan anahtarları döndürür (ortam değişkenleri hariç).
 func (c *Config) ConfigStoredKeys(provider string) []string {
 	p := strings.ToLower(strings.TrimSpace(provider))
 	var legacySingle string
@@ -286,7 +286,7 @@ func (c *Config) setConfigStoredKeys(provider string, keys []string) error {
 	return nil
 }
 
-// AddAPIKey appends a new API key to a provider's persisted pool in config.toml.
+// AddAPIKey, bir sağlayıcının config.toml içindeki kalıcı havuzuna yeni bir API anahtarı ekler.
 func (c *Config) AddAPIKey(provider, key string) (bool, error) {
 	k := strings.TrimSpace(key)
 	if k == "" {
@@ -305,7 +305,7 @@ func (c *Config) AddAPIKey(provider, key string) (bool, error) {
 	return true, nil
 }
 
-// RemoveAPIKeyAt removes the config-stored key at idx (0-based).
+// RemoveAPIKeyAt, config içinde saklanan idx (0 tabanlı) konumundaki anahtarı kaldırır.
 func (c *Config) RemoveAPIKeyAt(provider string, idx int) error {
 	existing := c.ConfigStoredKeys(provider)
 	if idx < 0 || idx >= len(existing) {
@@ -316,7 +316,7 @@ func (c *Config) RemoveAPIKeyAt(provider string, idx int) error {
 	return c.setConfigStoredKeys(provider, next)
 }
 
-// MoveAPIKey shifts a config-stored key up (-1) or down (+1) in rotation priority.
+// MoveAPIKey, config içinde saklanan bir anahtarın rotasyon önceliğini yukarı (-1) veya aşağı (+1) taşır.
 func (c *Config) MoveAPIKey(provider string, idx, delta int) bool {
 	existing := c.ConfigStoredKeys(provider)
 	target := idx + delta
@@ -328,12 +328,12 @@ func (c *Config) MoveAPIKey(provider string, idx, delta int) bool {
 	return true
 }
 
-// ClearAPIKeys clears all config-stored API keys for a provider.
+// ClearAPIKeys, bir sağlayıcı için config içinde saklanan tüm API anahtarlarını temizler.
 func (c *Config) ClearAPIKeys(provider string) error {
 	return c.setConfigStoredKeys(provider, nil)
 }
 
-// EffectiveModels returns the ordered, deduplicated model chain for a provider.
+// EffectiveModels, bir sağlayıcı için sıralı ve tekrarsız model zincirini döndürür.
 func (c *Config) EffectiveModels(provider string) []string {
 	p := strings.ToLower(strings.TrimSpace(provider))
 	var configured []string
@@ -352,7 +352,7 @@ func (c *Config) EffectiveModels(provider string) []string {
 
 	var list []string
 	if len(configured) > 0 {
-		// Respect exact user-configured ordering so priority moves (u/d) are never overridden.
+		// Öncelik taşımalarının (u/d) ezilmemesi için kullanıcının yapılandırdığı tam sırayı koru.
 		list = append(list, configured...)
 		if strings.EqualFold(c.LLM.Provider, p) {
 			m := strings.TrimSpace(c.LLM.Model)
@@ -372,7 +372,7 @@ func (c *Config) EffectiveModels(provider string) []string {
 	return dedupeStrings(list)
 }
 
-// VisibleFallbackProviders returns active secondary fallback providers excluding the current primary provider.
+// VisibleFallbackProviders, geçerli birincil sağlayıcı hariç etkin ikincil yedek sağlayıcıları döndürür.
 func (c *Config) VisibleFallbackProviders() []string {
 	primary := strings.ToLower(strings.TrimSpace(c.LLM.Provider))
 	var raw []string
@@ -395,8 +395,8 @@ func (c *Config) VisibleFallbackProviders() []string {
 	return out
 }
 
-// SetPrimaryProvider switches the primary provider cleanly, rotating the previous primary
-// into FallbackProviders and removing the new primary from FallbackProviders.
+// SetPrimaryProvider, birincil sağlayıcıyı temiz bir şekilde değiştirir; önceki birincil sağlayıcıyı
+// FallbackProviders içine taşır ve yeni birincil sağlayıcıyı FallbackProviders içinden çıkarır.
 func (c *Config) SetPrimaryProvider(newProvider string) {
 	oldP := strings.ToLower(strings.TrimSpace(c.LLM.Provider))
 	newP := strings.ToLower(strings.TrimSpace(newProvider))
@@ -421,7 +421,7 @@ func (c *Config) SetPrimaryProvider(newProvider string) {
 	}
 }
 
-// SetProviderModels replaces the model chain for a provider (and syncs LLM.Model if primary).
+// SetProviderModels, bir sağlayıcının model zincirini değiştirir (birincilse LLM.Model alanını da eşitler).
 func (c *Config) SetProviderModels(provider string, models []string) error {
 	p := strings.ToLower(strings.TrimSpace(provider))
 	clean := dedupeStrings(models)
@@ -445,7 +445,7 @@ func (c *Config) SetProviderModels(provider string, models []string) error {
 	return nil
 }
 
-// OrderedProviders returns primary provider followed by deduplicated fallback_providers.
+// OrderedProviders, birincil sağlayıcıyı ve ardından tekrarsız fallback_providers listesini döndürür.
 func (c *Config) OrderedProviders() []string {
 	primary := strings.ToLower(strings.TrimSpace(c.LLM.Provider))
 	if primary == "" || primary == "none" {
@@ -468,8 +468,8 @@ func (c *Config) OrderedProviders() []string {
 	return valid
 }
 
-// BuildFallbackChain builds the Quality-First 3D fallback matrix:
-// Provider -> Model -> API Key (rotates all keys on the best model before dropping to the next model).
+// BuildFallbackChain, kalite öncelikli 3D yedekleme matrisini oluşturur:
+// Sağlayıcı -> Model -> API Anahtarı (bir sonraki modele düşmeden önce en iyi modelde tüm anahtarları döndürür).
 func (c *Config) BuildFallbackChain() []FallbackTarget {
 	if c == nil {
 		return nil
@@ -502,12 +502,12 @@ func (c *Config) BuildFallbackChain() []FallbackTarget {
 		}
 
 		keys := c.EffectiveAPIKeys(prov)
-		// Allow custom local/self-hosted OpenAI-compatible gateways even without an API key.
+		// API anahtarı olmadan da özel yerel/self-hosted OpenAI uyumlu ağ geçitlerine izin ver.
 		if len(keys) == 0 && prov == "openai" && isCustomOpenAIEndpoint(c.LLM.OpenAIBaseURL) {
 			keys = []KeyEntry{{Key: "", Source: "custom-url"}}
 		}
 		if len(keys) == 0 {
-			// Skip unconfigured cloud fallback providers automatically.
+			// Yapılandırılmamış bulut yedek sağlayıcılarını otomatik olarak atla.
 			continue
 		}
 
