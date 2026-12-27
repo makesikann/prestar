@@ -62,7 +62,7 @@ Return ONLY a valid JSON object with a "results" array containing exactly %d ite
 %s`, count, count, count, lang, lang, ruthlessCalibrationRubric)
 }
 
-func buildUserPrompt(in ScoreInput) string {
+func buildCandidatePrompt(in ScoreInput) string {
 	topics := "none"
 	if len(in.Topics) > 0 {
 		topics = strings.Join(in.Topics, ", ")
@@ -90,12 +90,27 @@ README:
 	)
 }
 
+func buildUserPrompt(in ScoreInput) string {
+	if taste := strings.TrimSpace(in.TasteContext); taste != "" {
+		return taste + "\n\n" + buildCandidatePrompt(in)
+	}
+	return buildCandidatePrompt(in)
+}
+
 func buildBatchUserPrompt(inputs []ScoreInput) string {
 	var b strings.Builder
+	// Include the personal taste calibration block once per batch instead of repeating per candidate.
+	for _, in := range inputs {
+		if taste := strings.TrimSpace(in.TasteContext); taste != "" {
+			b.WriteString(taste)
+			b.WriteString("\n\n")
+			break
+		}
+	}
 	fmt.Fprintf(&b, "Evaluate all %d repositories below comparatively:\n\n", len(inputs))
 	for i, in := range inputs {
 		fmt.Fprintf(&b, "=== CANDIDATE %d/%d ===\n", i+1, len(inputs))
-		b.WriteString(buildUserPrompt(in))
+		b.WriteString(buildCandidatePrompt(in))
 		b.WriteString("\n\n")
 	}
 	return b.String()

@@ -1,0 +1,92 @@
+package store
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestTasteProfileRankingAndPromptBlock(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	seed := []*Repo{
+		{
+			FullName: "org/liked-rust-cli", GitHubID: 1, URL: "https://github.com/org/liked-rust-cli",
+			Language: "Rust", LLMCategory: "CLI", LLMSummary: "Zero-bloat terminal profiler",
+			Topics: []string{"cli", "perf"}, LLMTags: []string{"rust", "cli"},
+			RepoCreatedAt: now, RepoPushedAt: now, RadarName: "devtools-cli",
+			LLMScore: 9, Status: StatusBookmarked, FirstSeenAt: now, LastSeenAt: now, ScoredAt: &now,
+		},
+		{
+			FullName: "org/disliked-js-wrapper", GitHubID: 2, URL: "https://github.com/org/disliked-js-wrapper",
+			Language: "JavaScript", LLMCategory: "MCP", LLMSummary: "Simple chat connector",
+			Topics: []string{"wrapper", "bot"}, LLMTags: []string{"mcp", "wrapper"},
+			RepoCreatedAt: now, RepoPushedAt: now, RadarName: "early-ai",
+			LLMScore: 6, Status: StatusDismissed, FirstSeenAt: now, LastSeenAt: now, ScoredAt: &now,
+		},
+		{
+			FullName: "org/noise-ignored", GitHubID: 3, URL: "https://github.com/org/noise-ignored",
+			Language: "PHP", IsNoise: true, Status: StatusDismissed,
+			RepoCreatedAt: now, RepoPushedAt: now, RadarName: "web-selfhosted",
+			FirstSeenAt: now, LastSeenAt: now, ScoredAt: &now,
+		},
+		// Two equally scored NEW candidates (same velocity, same stars) — taste loop should rank rust/cli above js/wrapper!
+		{
+			FullName: "org/new-js", GitHubID: 4, URL: "https://github.com/org/new-js",
+			Language: "JavaScript", Topics: []string{"wrapper"}, LLMTags: []string{"wrapper"},
+			Stars: 40, VelocityPerDay: 5.0, LLMScore: 7, Status: StatusNew,
+			RepoCreatedAt: now, RepoPushedAt: now, RadarName: "devtools-cli",
+			FirstSeenAt: now, LastSeenAt: now, ScoredAt: &now,
+		},
+		{
+			FullName: "org/new-rust", GitHubID: 5, URL: "https://github.com/org/new-rust",
+			Language: "Rust", Topics: []string{"cli"}, LLMTags: []string{"cli"},
+			Stars: 40, VelocityPerDay: 5.0, LLMScore: 7, Status: StatusNew,
+			RepoCreatedAt: now, RepoPushedAt: now, RadarName: "devtools-cli",
+			FirstSeenAt: now, LastSeenAt: now, ScoredAt: &now,
+		},
+	}
+	for _, r := range seed {
+		if err := st.SaveNewRepo(ctx, r); err != nil {
+			t.Fatalf("SaveNewRepo(%s): %v", r.FullName, err)
+		}
+	}
+
+	tp, err := st.LoadTasteProfile(ctx)
+	if err != nil {
+		t.Fatalf("LoadTasteProfile: %v", err)
+	}
+	if tp.TotalBookmarks != 1 || tp.TotalDismissed != 1 {
+		t.Fatalf("expected 1 liked / 1 disliked (excluding noise), got %+v", tp)
+	}
+	if _, hasPHP := tp.LanguageScores["php"]; hasPHP {
+		t.Fatalf("noise repo should not influence taste profile")
+	}
+
+	block := tp.PromptBlock()
+	for _, want := range []string{"PERSONAL TASTE CALIBRATION", "org/liked-rust-cli", "org/disliked-js-wrapper"} {
+		if !strings.Contains(block, want) {
+			t.Fatalf("expected %q in PromptBlock(), got:\n%s", want, block)
+		}
+	}
+
+	// ScoreAdjustment is strictly bounded.
+	if adj := tp.ScoreAdjustment("Rust", []string{"cli", "perf"}, nil); adj <= 0 || adj > maxTasteTotalAdj {
+		t.Fatalf("unexpected positive adjustment: %v", adj)
+	}
+	if adj := tp.ScoreAdjustment("JavaScript", []string{"wrapper", "bot"}, nil); adj >= 0 || adj < -maxTasteTotalAdj {
+		t.Fatalf("unexpected negative adjustment: %v", adj)
+	}
+
+	// ListRepos (NEW) must place org/new-rust ahead of org/new-js even though "new-js" sorts earlier alphabetically.
+	listed, err := st.ListRepos(ctx, ListFilter{Status: StatusNew, SortBy: SortByRank})
+	if err != nil || len(listed) != 2 {
+		t.Fatalf("ListRepos: len=%d err=%v", len(listed), err)
+	}
+	if listed[0].FullName != "org/new-rust" {
+		t.Fatalf("expected org/new-rust ranked first by taste profile, got %s then %s", listed[0].FullName, listed[1].FullName)
+	}
+}

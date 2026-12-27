@@ -570,11 +570,21 @@ FROM repos`
 	}
 
 	sortBy := strings.ToLower(strings.TrimSpace(f.SortBy))
+	var tasteProf TasteProfile
+	if sortBy == "" || sortBy == SortByBalanced || sortBy == SortByRank {
+		if tp, err := s.LoadTasteProfile(ctx); err == nil {
+			tasteProf = tp
+		}
+	}
+	rankKey := func(r Repo) float64 {
+		return effectiveRankScore(r) + tasteProf.ScoreAdjustment(r.Language, r.Topics, r.LLMTags)
+	}
+
 	if sortBy == SortByBalanced {
-		// Sort by effective rank score first, then apply a per-radar position penalty (-8.0 per rank) so
-		// leaders from every domain are fairly interleaved despite velocity differences.
+		// Sort by effective rank score (+ local taste adjustment) first, then apply a per-radar
+		// position penalty (-8.0 per rank) so leaders from every domain stay fairly interleaved.
 		sort.SliceStable(repos, func(i, j int) bool {
-			ei, ej := effectiveRankScore(repos[i]), effectiveRankScore(repos[j])
+			ei, ej := rankKey(repos[i]), rankKey(repos[j])
 			if ei != ej {
 				return ei > ej
 			}
@@ -588,14 +598,14 @@ FROM repos`
 		for _, r := range repos {
 			pos := radarPos[r.RadarName]
 			radarPos[r.RadarName] = pos + 1
-			balScores[r.FullName] = effectiveRankScore(r) - float64(pos)*8.0
+			balScores[r.FullName] = rankKey(r) - float64(pos)*8.0
 		}
 		sort.SliceStable(repos, func(i, j int) bool {
 			bi, bj := balScores[repos[i].FullName], balScores[repos[j].FullName]
 			if bi != bj {
 				return bi > bj
 			}
-			ei, ej := effectiveRankScore(repos[i]), effectiveRankScore(repos[j])
+			ei, ej := rankKey(repos[i]), rankKey(repos[j])
 			if ei != ej {
 				return ei > ej
 			}
@@ -628,7 +638,7 @@ FROM repos`
 					return a.FirstSeenAt.After(b.FirstSeenAt)
 				}
 			default: // SortByRank
-				ea, eb := effectiveRankScore(a), effectiveRankScore(b)
+				ea, eb := rankKey(a), rankKey(b)
 				if ea != eb {
 					return ea > eb
 				}

@@ -24,6 +24,7 @@ type ScoreInput struct {
 	CleanedReadme string
 	RadarName     string
 	RadarPrompt   string
+	TasteContext  string
 	SummaryLang   string
 }
 

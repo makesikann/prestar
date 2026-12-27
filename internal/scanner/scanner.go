@@ -295,6 +295,20 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 			))
 		}
 
+		var tasteBlock string
+		if tp, err := st.LoadTasteProfile(ctx); err == nil && tp.HasSignals() {
+			tasteBlock = tp.PromptBlock()
+			if opts.OnProgress != nil && tasteBlock != "" {
+				opts.OnProgress(fmt.Sprintf(
+					i18n.T(
+						"Applying personal taste calibration (%d bookmarked, %d dismissed)...",
+						"Kişisel zevk kalibrasyonu uygulanıyor (%d favori, %d gizli)...",
+					),
+					tp.TotalBookmarks, tp.TotalDismissed,
+				))
+			}
+		}
+
 		inputs := make([]llm.ScoreInput, len(globalQueue))
 		for i, item := range globalQueue {
 			inputs[i] = llm.ScoreInput{
@@ -310,6 +324,7 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 				CleanedReadme: item.cleanedReadme,
 				RadarName:     item.radarName,
 				RadarPrompt:   item.radarPrompt,
+				TasteContext:  tasteBlock,
 				SummaryLang:   cfg.Language,
 			}
 		}
@@ -490,6 +505,20 @@ func Rescore(ctx context.Context, cfg *config.Config, st *store.Store, ghClient 
 		))
 	}
 
+	var tasteBlock string
+	if tp, err := st.LoadTasteProfile(ctx); err == nil && tp.HasSignals() {
+		tasteBlock = tp.PromptBlock()
+		if opts.OnProgress != nil && tasteBlock != "" {
+			opts.OnProgress(fmt.Sprintf(
+				i18n.T(
+					"Applying personal taste calibration (%d bookmarked, %d dismissed)...",
+					"Kişisel zevk kalibrasyonu uygulanıyor (%d favori, %d gizli)...",
+				),
+				tp.TotalBookmarks, tp.TotalDismissed,
+			))
+		}
+	}
+
 	inputs := make([]llm.ScoreInput, len(repos))
 	for i, r := range repos {
 		var radarPrompt string
@@ -513,6 +542,7 @@ func Rescore(ctx context.Context, cfg *config.Config, st *store.Store, ghClient 
 			CleanedReadme: readme,
 			RadarName:     r.RadarName,
 			RadarPrompt:   radarPrompt,
+			TasteContext:  tasteBlock,
 			SummaryLang:   cfg.Language,
 		}
 	}
