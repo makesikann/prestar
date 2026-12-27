@@ -10,9 +10,9 @@ import (
 
 const (
 	maxTasteSamples    = 5
-	maxTasteLangWeight = 6.0
-	maxTasteTagWeight  = 4.0
-	maxTasteTotalAdj   = 12.0
+	maxTasteLangWeight = 3.0
+	maxTasteTagWeight  = 2.0
+	maxTasteTotalAdj   = 6.0
 )
 
 // TasteSample is a compact representation of a bookmarked or dismissed repository
@@ -24,6 +24,7 @@ type TasteSample struct {
 	Tags     []string
 	Summary  string
 	Status   string
+	Score    int
 }
 
 // TasteProfile summarizes a user's local bookmark and dismiss signals.
@@ -91,7 +92,7 @@ func (p TasteProfile) PromptBlock() string {
 			b.WriteString(formatTasteLine(s))
 		}
 	}
-	b.WriteString("Use these examples to subtly calibrate relevance (+/-1 point when clearly aligned or mismatched), while still honoring the strict rubric ceilings and rewarding extraordinary novelty.\n")
+	b.WriteString("Use these diverse examples only as a gentle tie-breaker (+/-0.5 to 1 point when clearly aligned or mismatched). Never penalize genuinely novel domains outside these examples; preserve cross-domain diversity and strict rubric ceilings.\n")
 	return b.String()
 }
 
@@ -124,7 +125,7 @@ func formatTasteLine(s TasteSample) string {
 func (s *Store) LoadTasteProfile(ctx context.Context) (TasteProfile, error) {
 	const q = `
 SELECT full_name, language, llm_category, llm_summary, description,
-       topics_json, llm_tags_json, status
+       topics_json, llm_tags_json, status, llm_score
 FROM repos
 WHERE is_noise = 0 AND status IN (?, ?)
 ORDER BY last_seen_at DESC
@@ -141,9 +142,13 @@ LIMIT 1000`
 		TopicScores:    make(map[string]float64),
 	}
 
+	var likedCandidates []TasteSample
+	var dislikedCandidates []TasteSample
+
 	for rows.Next() {
 		var fullName, lang, cat, summary, desc, topicsJSON, tagsJSON, status string
-		if err := rows.Scan(&fullName, &lang, &cat, &summary, &desc, &topicsJSON, &tagsJSON, &status); err != nil {
+		var score int
+		if err := rows.Scan(&fullName, &lang, &cat, &summary, &desc, &topicsJSON, &tagsJSON, &status, &score); err != nil {
 			return TasteProfile{}, fmt.Errorf("failed to scan taste row: %w", err)
 		}
 
@@ -151,11 +156,12 @@ LIMIT 1000`
 		_ = json.Unmarshal([]byte(topicsJSON), &topics)
 		_ = json.Unmarshal([]byte(tagsJSON), &llmTags)
 
-		langDelta := 1.5
-		tagDelta := 1.0
+		// Gentle per-item deltas prevent any single browsing session from creating an echo chamber.
+		langDelta := 0.75
+		tagDelta := 0.5
 		if status == StatusDismissed {
-			langDelta = -1.5
-			tagDelta = -1.0
+			langDelta = -0.75
+			tagDelta = -0.5
 			prof.TotalDismissed++
 		} else {
 			prof.TotalBookmarks++
@@ -197,17 +203,100 @@ LIMIT 1000`
 			Tags:     sampleTags,
 			Summary:  sampleSummary,
 			Status:   status,
+			Score:    score,
 		}
-		if status == StatusBookmarked && len(prof.Liked) < maxTasteSamples {
-			prof.Liked = append(prof.Liked, sample)
-		} else if status == StatusDismissed && len(prof.Disliked) < maxTasteSamples {
-			prof.Disliked = append(prof.Disliked, sample)
+		if status == StatusBookmarked {
+			likedCandidates = append(likedCandidates, sample)
+		} else {
+			dislikedCandidates = append(dislikedCandidates, sample)
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return TasteProfile{}, fmt.Errorf("error iterating taste rows: %w", err)
 	}
+
+	prof.Liked = pickDiverseSamples(likedCandidates, maxTasteSamples)
+	prof.Disliked = pickDiverseSamples(dislikedCandidates, maxTasteSamples)
 	return prof, nil
+}
+
+// pickDiverseSamples selects up to maxCount high-signal, cross-domain examples so a single
+// browsing session in one language/category never dominates the LLM calibration block.
+func pickDiverseSamples(candidates []TasteSample, maxCount int) []TasteSample {
+	if len(candidates) <= maxCount {
+		return candidates
+	}
+	// Prefer scored items with summaries first, preserving recency order among ties.
+	ordered := make([]TasteSample, len(candidates))
+	copy(ordered, candidates)
+	for i := 1; i < len(ordered); i++ {
+		cur := ordered[i]
+		j := i - 1
+		for j >= 0 && samplePriority(cur) > samplePriority(ordered[j]) {
+			ordered[j+1] = ordered[j]
+			j--
+		}
+		ordered[j+1] = cur
+	}
+
+	picked := make([]TasteSample, 0, maxCount)
+	used := make([]bool, len(ordered))
+	seenCat := make(map[string]bool)
+	seenLang := make(map[string]bool)
+	seenPair := make(map[string]bool)
+
+	norm := func(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+
+	// Pass 1: completely fresh category AND language.
+	for i, s := range ordered {
+		if len(picked) >= maxCount {
+			break
+		}
+		c, l := norm(s.Category), norm(s.Language)
+		if !seenCat[c] && !seenLang[l] {
+			picked = append(picked, s)
+			used[i] = true
+			seenCat[c] = true
+			seenLang[l] = true
+			seenPair[c+"|"+l] = true
+		}
+	}
+	// Pass 2: unseen (category, language) pair.
+	for i, s := range ordered {
+		if len(picked) >= maxCount {
+			break
+		}
+		if used[i] {
+			continue
+		}
+		pair := norm(s.Category) + "|" + norm(s.Language)
+		if !seenPair[pair] {
+			picked = append(picked, s)
+			used[i] = true
+			seenPair[pair] = true
+		}
+	}
+	// Pass 3: fill remaining slots with highest-signal entries.
+	for i, s := range ordered {
+		if len(picked) >= maxCount {
+			break
+		}
+		if !used[i] {
+			picked = append(picked, s)
+		}
+	}
+	return picked
+}
+
+func samplePriority(s TasteSample) int {
+	p := s.Score * 10
+	if s.Summary != "" {
+		p += 5
+	}
+	if len(s.Tags) > 0 {
+		p += 2
+	}
+	return p
 }
 
 func clampFloat(v, minV, maxV float64) float64 {

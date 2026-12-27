@@ -90,3 +90,29 @@ func TestTasteProfileRankingAndPromptBlock(t *testing.T) {
 		t.Fatalf("expected org/new-rust ranked first by taste profile, got %s then %s", listed[0].FullName, listed[1].FullName)
 	}
 }
+
+func TestPickDiverseSamplesAvoidsSingleDayEchoChamber(t *testing.T) {
+	// 5 identical-domain Rust/CLI repos + 1 Go/Systems + 1 Zig/Security.
+	// Diverse selection must pick Go/Systems and Zig/Security instead of 5 Rust/CLI clones.
+	cands := []TasteSample{
+		{FullName: "r/1", Language: "Rust", Category: "CLI", Score: 8, Summary: "cli 1"},
+		{FullName: "r/2", Language: "Rust", Category: "CLI", Score: 8, Summary: "cli 2"},
+		{FullName: "r/3", Language: "Rust", Category: "CLI", Score: 8, Summary: "cli 3"},
+		{FullName: "r/4", Language: "Rust", Category: "CLI", Score: 8, Summary: "cli 4"},
+		{FullName: "r/5", Language: "Rust", Category: "CLI", Score: 8, Summary: "cli 5"},
+		{FullName: "g/1", Language: "Go", Category: "Systems", Score: 9, Summary: "sys 1"},
+		{FullName: "z/1", Language: "Zig", Category: "Security", Score: 9, Summary: "sec 1"},
+	}
+
+	picked := pickDiverseSamples(cands, 5)
+	if len(picked) != 5 {
+		t.Fatalf("expected 5 samples, got %d", len(picked))
+	}
+	found := make(map[string]bool)
+	for _, s := range picked {
+		found[s.FullName] = true
+	}
+	if !found["g/1"] || !found["z/1"] {
+		t.Fatalf("expected Go/Systems and Zig/Security represented for diversity, got %+v", picked)
+	}
+}
