@@ -19,20 +19,15 @@ func DefaultFallbackProviders() []string {
 	return []string{"groq", "openai", "anthropic", "ollama"}
 }
 
-// DefaultProviderModels, sağlayıcı başına doğrulanmış model yedekleme zincirlerini döndürür.
-// Gemini sırası canlı Google AI Studio Aralık 2026 kotalarına göre kalibre edilmiştir:
-// 3.5-flash-lite (500 RPD) -> 3.1-flash-lite (500 RPD) -> 3.8/3.6/2.5 -> Gemma 4 (14.4K RPD).
+// DefaultProviderModels returns minimal fallback seed model chains per provider.
+// Full up-to-date model lists are discovered live from each provider's /models endpoint.
 func DefaultProviderModels(provider string) []string {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "gemini":
 		return []string{
 			"gemini-3.5-flash-lite",
 			"gemini-3.1-flash-lite",
-			"gemini-3.8-flash",
-			"gemini-3.6-flash",
-			"gemini-2.5-flash-lite",
 			"gemma-4-31b-it",
-			"gemma-4-26b-a4b-it",
 		}
 	case "groq":
 		return []string{
@@ -56,89 +51,34 @@ func DefaultProviderModels(provider string) []string {
 	}
 }
 
-// KnownModelCatalog, TUI Ayar Stüdyosunda bir sağlayıcı için seçilebilir tam model kataloğunu döndürür.
+// KnownModelCatalog returns the minimal built-in seed catalog for a provider.
+// Use live /models discovery in the CLI (`prestar config models`) or Settings TUI (`f`) for the full current list.
 func KnownModelCatalog(provider string) []string {
-	switch strings.ToLower(strings.TrimSpace(provider)) {
-	case "gemini":
-		return []string{
-			"gemini-3.5-flash-lite",
-			"gemini-3.1-flash-lite",
-			"gemini-3.8-flash",
-			"gemini-3.6-flash",
-			"gemini-2.5-flash-lite",
-			"gemini-2.5-flash",
-			"gemini-4-hydrogen",
-			"gemini-helium",
-			"gemma-4-31b-it",
-			"gemma-4-26b-a4b-it",
-		}
-	case "groq":
-		return []string{
-			"openai/gpt-oss-120b",
-			"openai/gpt-oss-20b",
-			"qwen/qwen3.6-27b",
-		}
-	case "openai":
-		return []string{
-			"gpt-4o-mini",
-			"gpt-4.1-mini",
-			"gpt-4o",
-		}
-	case "anthropic":
-		return []string{
-			"claude-haiku-5-5",
-			"claude-sonnet-5-5",
-			"claude-haiku-4-5-20251001",
-		}
-	case "ollama":
-		return []string{
-			"qwen2.5:7b",
-			"qwen3:8b",
-			"llama3.2:3b",
-		}
-	default:
-		return nil
-	}
+	return DefaultProviderModels(provider)
 }
 
-// ModelQuotaHint returns a human-readable quota/capability badge for known models.
+// ModelQuotaHint returns a concise hint for built-in seed models or live-discovered models.
 func ModelQuotaHint(provider, model string) string {
 	switch strings.ToLower(strings.TrimSpace(model)) {
 	case "gemini-3.5-flash-lite":
-		return i18n.T("500 RPD · 15 RPM · 250K TPM (Recommended)", "500 RPD · 15 RPM · 250K TPM (Önerilen)")
+		return i18n.T("500 RPD · Default", "500 RPD · Varsayılan")
 	case "gemini-3.1-flash-lite":
-		return "500 RPD · 15 RPM · 250K TPM"
-	case "gemini-3.8-flash":
-		return "20 RPD · 5 RPM · 250K TPM"
-	case "gemini-3.6-flash":
-		return "20 RPD · 5 RPM · 250K TPM"
-	case "gemini-4-hydrogen", "gemini-helium":
-		return "20 RPD · 5 RPM · 250K TPM"
-	case "gemini-2.5-flash-lite":
-		return "20 RPD · 10 RPM · 250K TPM"
-	case "gemini-2.5-flash":
-		return i18n.T("20 RPD · Legacy Default", "20 RPD · Eski Varsayılan")
+		return "500 RPD"
 	case "gemma-4-31b-it", "gemma-4-26b-a4b-it":
-		return "14.4K RPD · 30 RPM · 16K TPM"
+		return "14.4K RPD · 16K TPM"
 	case "openai/gpt-oss-120b":
-		return i18n.T("Groq GPT-OSS 120B (Recommended)", "Groq GPT-OSS 120B (Önerilen)")
+		return i18n.T("Groq Default", "Groq Varsayılan")
 	case "openai/gpt-oss-20b":
-		return i18n.T("Groq GPT-OSS 20B Fast", "Groq GPT-OSS 20B Hızlı")
-	case "qwen/qwen3.6-27b":
-		return i18n.T("Groq Qwen 3.6 27B (Preview)", "Groq Qwen 3.6 27B (Önizleme)")
-	case "gpt-4o-mini", "gpt-4.1-mini":
+		return "Groq Fast"
+	case "gpt-4o-mini":
 		return i18n.T("OpenAI Budget", "OpenAI Ekonomik")
 	case "claude-haiku-5-5":
-		return i18n.T("Anthropic Haiku 5.5 (Recommended)", "Anthropic Haiku 5.5 (Önerilen)")
-	case "claude-sonnet-5-5":
-		return "Anthropic Sonnet 5.5"
-	case "claude-haiku-4-5-20251001":
-		return i18n.T("Anthropic Haiku 4.5 (Legacy)", "Anthropic Haiku 4.5 (Eski)")
+		return "Anthropic Haiku 5.5"
 	default:
 		if strings.EqualFold(provider, "ollama") {
 			return i18n.T("Local Ollama (No Quota)", "Lokal Ollama (Kota Yok)")
 		}
-		return i18n.T("Custom Model", "Özel Model")
+		return i18n.T("Custom / Live Model", "Özel / Canlı Model")
 	}
 }
 

@@ -92,6 +92,12 @@ type chainProbeDoneMsg struct {
 	results   []llm.ProbeResult
 }
 
+type modelsDiscoveredMsg struct {
+	provider string
+	models   []string
+	err      error
+}
+
 // SettingsModel config.toml için 4 sekmeli tam kapsamlı Bubble Tea yapılandırma stüdyosudur.
 type SettingsModel struct {
 	cfg            *config.Config
@@ -111,6 +117,7 @@ type SettingsModel struct {
 	testingLabel     string
 	probeStatuses    map[string]llm.ProbeResult
 	keyProbeStatuses map[string]llm.ProbeResult
+	discoveredModels map[string][]string
 	ghProbeSummary   string
 	ghProbeOK      *bool
 	width            int
@@ -149,6 +156,7 @@ func NewSettingsModel(configPath string, cfg *config.Config, embedded bool) Sett
 		spinner:          sp,
 		probeStatuses:    make(map[string]llm.ProbeResult),
 		keyProbeStatuses: make(map[string]llm.ProbeResult),
+		discoveredModels: make(map[string][]string),
 		width:            120,
 		height:        34,
 	}
@@ -269,6 +277,16 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.spinner, cmd = m.spinner.Update(msg)
 			return m, cmd
 		}
+	case modelsDiscoveredMsg:
+		m.testing = false
+		m.testingLabel = ""
+		if msg.err != nil {
+			m.errMsg = fmt.Sprintf(i18n.T("Model discovery failed (%s): %v", "Model keşfi başarısız (%s): %v"), msg.provider, msg.err)
+			return m, nil
+		}
+		m.discoveredModels[msg.provider] = msg.models
+		m.toast = fmt.Sprintf(i18n.T("Loaded %d live models for %s (Space to toggle)", "%s için %d canlı model yüklendi (Space ile aç/kapa)"), len(msg.models), msg.provider)
+		return m, nil
 	case singleProbeDoneMsg:
 		m.testing = false
 		m.testingLabel = ""
@@ -383,6 +401,10 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m.startContextualProbe(rows[m.cursor])
 			}
 			return m.startFullChainProbe()
+		case "f":
+			if m.tab == settingsTabLLM {
+				return m.startModelDiscovery(config.AllProviders()[m.modelProvIdx])
+			}
 		case "+":
 			if m.tab == settingsTabLLM {
 				prov := config.AllProviders()[m.modelProvIdx]
@@ -415,6 +437,20 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleRowAction(cur, msg.String())
 	}
 	return m, nil
+}
+
+func (m SettingsModel) startModelDiscovery(provider string) (tea.Model, tea.Cmd) {
+	if m.testing {
+		return m, nil
+	}
+	cfgSnap := m.cfg.Clone()
+	m.testing = true
+	m.testingLabel = fmt.Sprintf(i18n.T("Fetching live models for %s...", "%s için canlı modeller alınıyor..."), provider)
+	cmd := func() tea.Msg {
+		models, err := llm.DiscoverModels(context.Background(), cfgSnap, provider)
+		return modelsDiscoveredMsg{provider: provider, models: models, err: err}
+	}
+	return m, tea.Batch(m.spinner.Tick, cmd)
 }
 
 func (m SettingsModel) startFullChainProbe() (tea.Model, tea.Cmd) {
@@ -917,6 +953,10 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 			cmd := m.openInput(promptAddCustomModel, prov, i18n.T("Enter custom model ID for "+prov+"...", prov+" için özel model ID girin..."), "", false)
 			return m, cmd
 		}
+	case "fetch_live_models":
+		if key == "enter" || key == " " || key == "f" {
+			return m.startModelDiscovery(config.AllProviders()[m.modelProvIdx])
+		}
 	default:
 		if isMoveUpKey(key) || isMoveDownKey(key) {
 			m.toast = i18n.T("Select a Fallback Provider or Model row to reorder priority", "Öncelik taşımak için Yedek Sağlayıcı veya Model satırının üzerine gelin")
@@ -1263,8 +1303,9 @@ func (m SettingsModel) buildRows() []settingsRow {
 
 		inspectedProv := config.AllProviders()[m.modelProvIdx]
 		rows = append(rows,
-			settingsRow{kind: itemHeader, label: i18n.T("── Provider Model Chain (Space: toggle · u/d: move · t: test) ──", "── Sağlayıcı Model Zinciri (Space: aç/kapa · u/d: taşı · t: test) ──")},
+			settingsRow{kind: itemHeader, label: i18n.T("── Provider Model Chain (Space: toggle · u/d: move · f: fetch · t: test) ──", "── Sağlayıcı Model Zinciri (Space: aç/kapa · u/d: taşı · f: getir · t: test) ──")},
 			settingsRow{kind: itemAction, id: "model_provider_picker", label: i18n.T("Model List Provider", "Düzenlenen Model Listesi"), value: "< " + inspectedProv + " >"},
+			settingsRow{kind: itemAction, id: "fetch_live_models", label: i18n.T("[Fetch Live Models from API]", "[Canlı Modelleri API'den Getir]"), value: "f"},
 		)
 		activeModels := m.cfg.EffectiveModels(inspectedProv)
 		for idx, mdl := range activeModels {
@@ -1277,9 +1318,24 @@ func (m SettingsModel) buildRows() []settingsRow {
 				value:    config.ModelQuotaHint(inspectedProv, mdl),
 			})
 		}
-		for _, mdl := range config.KnownModelCatalog(inspectedProv) {
+		availableModels := m.discoveredModels[inspectedProv]
+		if len(availableModels) == 0 {
+			availableModels = config.KnownModelCatalog(inspectedProv)
+		} else {
+			// Append seed defaults after live results if not already present.
+			for _, seed := range config.KnownModelCatalog(inspectedProv) {
+				if indexOfStr(availableModels, seed) < 0 {
+					availableModels = append(availableModels, seed)
+				}
+			}
+		}
+		for _, mdl := range availableModels {
 			if indexOfStr(activeModels, mdl) >= 0 {
 				continue
+			}
+			hint := config.ModelQuotaHint(inspectedProv, mdl)
+			if len(m.discoveredModels[inspectedProv]) > 0 {
+				hint = i18n.T("Live (/models)", "Canlı (/models)")
 			}
 			rows = append(rows, settingsRow{
 				kind:     itemAction,
@@ -1287,7 +1343,7 @@ func (m SettingsModel) buildRows() []settingsRow {
 				provider: inspectedProv,
 				model:    mdl,
 				label:    fmt.Sprintf("[ ] ·  %s", mdl),
-				value:    config.ModelQuotaHint(inspectedProv, mdl),
+				value:    hint,
 			})
 		}
 		rows = append(rows, settingsRow{

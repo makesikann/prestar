@@ -250,6 +250,45 @@ func newConfigCmd() *cobra.Command {
 	}
 	testCmd.Flags().BoolVar(&testAll, "all", false, i18n.T("Test all steps in the fallback matrix sequentially", "Fallback matrisindeki tüm adımları sırayla test et"))
 
-	configCmd.AddCommand(tuiSubCmd, showCmd, chainCmd, testCmd, setCmd, addKeyCmd, clearKeysCmd)
+	modelsCmd := &cobra.Command{
+		Use:   "models [provider]",
+		Short: i18n.T("Discover live available models from a provider's /models endpoint", "Sağlayıcının canlı /models uç noktasından kullanılabilir modelleri listeler"),
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, _, _, err := config.Load(flagConfigPath)
+			if err != nil {
+				return err
+			}
+			i18n.ApplyFromConfig(cfg.Language)
+			prov := cfg.LLM.Provider
+			if len(args) == 1 {
+				prov = strings.ToLower(strings.TrimSpace(args[0]))
+			}
+			models, err := llm.DiscoverModels(context.Background(), cfg, prov)
+			if err != nil {
+				return err
+			}
+			if len(models) == 0 {
+				fmt.Printf(i18n.T("No models returned by %s.\n", "%s tarafından model döndürülmedi.\n"), prov)
+				return nil
+			}
+			active := cfg.EffectiveModels(prov)
+			activeSet := make(map[string]bool, len(active))
+			for _, m := range active {
+				activeSet[strings.ToLower(m)] = true
+			}
+			fmt.Printf(i18n.T("Live models for %s (%d):\n", "%s için canlı modeller (%d):\n"), prov, len(models))
+			for _, m := range models {
+				mark := "  "
+				if activeSet[strings.ToLower(m)] {
+					mark = "* "
+				}
+				fmt.Printf("  %s%s\n", mark, m)
+			}
+			return nil
+		},
+	}
+
+	configCmd.AddCommand(tuiSubCmd, showCmd, chainCmd, testCmd, modelsCmd, setCmd, addKeyCmd, clearKeysCmd)
 	return configCmd
 }

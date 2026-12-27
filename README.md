@@ -62,6 +62,7 @@ prestar rescore --unscored-only
 | `prestar` / `prestar tui` | Open the dual-pane interactive Bubble Tea inbox |
 | `prestar config` / `prestar config tui` | Open the 4-tab interactive **TUI Settings & Fallback Studio** |
 | `prestar config test [--all]` | Live API probe for the GitHub token and active LLM/fallback targets |
+| `prestar config models [provider]` | Discover live available models from a provider's `/models` endpoint |
 | `prestar config chain` | List the active 3D (`Provider × Model × Key`) fallback matrix |
 | `prestar config add-key <p> <key>` / `clear-keys <p>` | Manage multi-API-key pools for providers |
 | `prestar config show \| set <k> <v>` | Show or update configuration values |
@@ -96,6 +97,7 @@ prestar rescore --unscored-only
 
 - `Tab` / `1-4`: Switch tab (`LLM & Fallback` · `API Keys` · `Radar Profiles` · `Filter & Thresholds`)
 - `u` / `d` (or `[` / `]`): Move fallback providers, model chains, and API key priority order up/down
+- `f`: Fetch live available models from the selected provider's `/models` endpoint
 - `t`: Live API probe for the selected API key, model, custom URL, or GitHub token
 - `T`: End-to-end live probe of GitHub GraphQL + the full 3D fallback matrix
 - `Space` / `Enter` / `←` / `→`: Toggle or edit the selected value (`x`: delete)
