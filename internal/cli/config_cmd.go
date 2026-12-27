@@ -130,7 +130,16 @@ func newConfigCmd() *cobra.Command {
 			if err := config.Save(cfgPath, cfg); err != nil {
 				return err
 			}
-			fmt.Printf(i18n.T("Updated (%s): %s = %s\n", "Güncellendi (%s): %s = %s\n"), cfgPath, key, val)
+			displayVal := val
+			switch strings.ToLower(strings.TrimSpace(key)) {
+			case "github-token", "github_token",
+				"api-key", "gemini-api-key", "gemini_api_key",
+				"openai-api-key", "openai_api_key",
+				"groq-api-key", "groq_api_key",
+				"anthropic-api-key", "anthropic_api_key":
+				displayVal = config.MaskSecret(val)
+			}
+			fmt.Printf(i18n.T("Updated (%s): %s = %s\n", "Güncellendi (%s): %s = %s\n"), cfgPath, key, displayVal)
 			return nil
 		},
 	}

@@ -19,8 +19,8 @@ import (
 var stockDefaults = map[string]string{
 	"gemini":    "gemini-3.5-flash-lite",
 	"openai":    "gpt-4o-mini",
-	"groq":      "llama-3.3-70b-versatile",
-	"anthropic": "claude-3-5-haiku-latest",
+	"groq":      "openai/gpt-oss-120b",
+	"anthropic": "claude-haiku-5-5",
 	"ollama":    "qwen2.5:7b",
 }
 
@@ -42,8 +42,13 @@ func ResolveModel(provider, configuredModel string) string {
 	if m == "" {
 		return stockDefaults[p]
 	}
-	// Gemini'den başka sağlayıcıya geçerken eski gemini-2.5-flash değerini de varsayılan olarak kabul et.
-	if p != "gemini" && m == "gemini-2.5-flash" {
+	// Treat legacy retired stock defaults as foreign when switching providers.
+	legacyDefaults := map[string]string{
+		"gemini-2.5-flash":        "gemini",
+		"llama-3.3-70b-versatile": "groq",
+		"claude-3-5-haiku-latest": "anthropic",
+	}
+	if owner, ok := legacyDefaults[m]; ok && owner != p {
 		if def, ok := stockDefaults[p]; ok {
 			return def
 		}

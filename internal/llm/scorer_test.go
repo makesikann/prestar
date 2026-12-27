@@ -23,7 +23,7 @@ func TestParseScoreJSON(t *testing.T) {
 }
 
 func TestResolveModel(t *testing.T) {
-	if got := ResolveModel("groq", "gemini-2.5-flash"); got != "llama-3.3-70b-versatile" {
+	if got := ResolveModel("groq", "gemini-2.5-flash"); got != "openai/gpt-oss-120b" {
 		t.Fatalf("expected groq stock default, got %q", got)
 	}
 	if got := ResolveModel("openai", "gpt-4o"); got != "gpt-4o" {

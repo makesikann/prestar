@@ -608,3 +608,64 @@ func (c *Config) SyncPresets(replace bool) (added, updated, removed []string) {
 	}
 	return added, updated, removed
 }
+
+// Clone returns a deep copy of Config safe to pass across goroutines.
+func (c *Config) Clone() *Config {
+	if c == nil {
+		return nil
+	}
+	cp := *c
+	cp.LLM.FallbackProviders = cloneSlice(c.LLM.FallbackProviders)
+	cp.LLM.GeminiModels = cloneSlice(c.LLM.GeminiModels)
+	cp.LLM.GroqModels = cloneSlice(c.LLM.GroqModels)
+	cp.LLM.OpenAIModels = cloneSlice(c.LLM.OpenAIModels)
+	cp.LLM.AnthropicModels = cloneSlice(c.LLM.AnthropicModels)
+	cp.LLM.OllamaModels = cloneSlice(c.LLM.OllamaModels)
+	cp.LLM.GeminiAPIKeys = cloneSlice(c.LLM.GeminiAPIKeys)
+	cp.LLM.OpenAIAPIKeys = cloneSlice(c.LLM.OpenAIAPIKeys)
+	cp.LLM.GroqAPIKeys = cloneSlice(c.LLM.GroqAPIKeys)
+	cp.LLM.AnthropicAPIKeys = cloneSlice(c.LLM.AnthropicAPIKeys)
+
+	if c.Radars != nil {
+		cp.Radars = make(map[string]RadarConfig, len(c.Radars))
+		for k, r := range c.Radars {
+			rc := r
+			rc.Keywords = cloneSlice(r.Keywords)
+			rc.ExcludeKeywords = cloneSlice(r.ExcludeKeywords)
+			rc.Topics = cloneSlice(r.Topics)
+			rc.Languages = cloneSlice(r.Languages)
+			rc.MinScore = cloneIntPtr(r.MinScore)
+			rc.MinReadmeChars = cloneIntPtr(r.MinReadmeChars)
+			rc.ReadmeMaxChars = cloneIntPtr(r.ReadmeMaxChars)
+			rc.RequireLicense = cloneBoolPtr(r.RequireLicense)
+			rc.RequireCIOrRelease = cloneBoolPtr(r.RequireCIOrRelease)
+			cp.Radars[k] = rc
+		}
+	}
+	return &cp
+}
+
+func cloneSlice(in []string) []string {
+	if in == nil {
+		return nil
+	}
+	out := make([]string, len(in))
+	copy(out, in)
+	return out
+}
+
+func cloneIntPtr(in *int) *int {
+	if in == nil {
+		return nil
+	}
+	v := *in
+	return &v
+}
+
+func cloneBoolPtr(in *bool) *bool {
+	if in == nil {
+		return nil
+	}
+	v := *in
+	return &v
+}

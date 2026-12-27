@@ -2,8 +2,10 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -40,6 +42,12 @@ func newWatchCmd() *cobra.Command {
 			}
 
 			ghClient := github.NewClient(cfg.EffectiveGitHubToken())
+			if strings.TrimSpace(ghClient.Token) == "" {
+				return errors.New(i18n.T(
+					"GitHub token not found: run 'gh auth login', set GITHUB_TOKEN, or run 'prestar config set github-token <TOKEN>'",
+					"GitHub token bulunamadı: 'gh auth login' çalıştırın, GITHUB_TOKEN ayarlayın veya 'prestar config set github-token <TOKEN>' komutunu kullanın",
+				))
+			}
 			scorer, autoNoLLM, err := llm.NewScorerOrNoop(cfg, noLLM)
 			if err != nil {
 				return err

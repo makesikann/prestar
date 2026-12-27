@@ -7,5 +7,9 @@
 *.db-wal
 *.db-shm
 
+# Local configuration files (may contain tokens/API keys)
+prestar.toml
+config.toml
+
 # Test artifacts
 coverage.out

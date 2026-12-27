@@ -454,3 +454,47 @@ func TestInitWizardDefaultsToNoneWithoutKeys(t *testing.T) {
 		t.Fatalf("expected default provider cursor on 'none' when no keys exist, got %q", got)
 	}
 }
+
+func TestInitWizardSetPrimaryProviderKeepsGeminiFallback(t *testing.T) {
+	cfg := config.DefaultConfig() // default provider = gemini
+	m := NewInitWizardModel(cfg)
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter}) // stepLanguage -> stepProvider
+	m = next.(InitWizardModel)
+
+	// Move cursor explicitly to "groq"
+	for i, p := range m.providers {
+		if p == "groq" {
+			m.cursor = i
+			break
+		}
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter}) // stepProvider -> stepRadars
+	m = next.(InitWizardModel)
+
+	if m.cfg.LLM.Provider != "groq" {
+		t.Fatalf("expected primary provider groq, got %q", m.cfg.LLM.Provider)
+	}
+	visFB := m.cfg.VisibleFallbackProviders()
+	if len(visFB) == 0 || visFB[0] != "gemini" {
+		t.Fatalf("expected gemini rotated to first fallback provider, got %v", visFB)
+	}
+}
+
+func TestExploreModelHandlesScanFinishWhileInSettings(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "prestar.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	m := NewExploreModel(config.DefaultConfig(), st)
+	m.scanning = true
+	m.inSettings = true
+	m.settings = NewSettingsModel("", m.cfg, true)
+
+	next, _ := m.Update(scanFinishedMsg{err: context.Canceled})
+	m = next.(ExploreModel)
+	if m.scanning {
+		t.Fatalf("expected m.scanning=false even when scanFinishedMsg arrives while in settings")
+	}
+}

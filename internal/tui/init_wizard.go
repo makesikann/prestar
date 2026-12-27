@@ -93,8 +93,10 @@ func (m InitWizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cursor = m.defaultProviderCursor()
 			case stepProvider:
 				p := m.providers[m.cursor]
-				m.cfg.LLM.Provider = p
-				m.cfg.LLM.Model = llm.ResolveModel(p, "")
+				m.cfg.SetPrimaryProvider(p)
+				if p != "none" {
+					m.cfg.LLM.Model = llm.ResolveModel(p, m.cfg.LLM.Model)
+				}
 				m.step = stepRadars
 				m.cursor = 0
 			case stepRadars:

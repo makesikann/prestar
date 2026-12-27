@@ -326,6 +326,30 @@ func TestEffectiveGitHubTokenGHCLIFallback(t *testing.T) {
 	}
 }
 
+func TestConfigCloneIsolation(t *testing.T) {
+	orig := DefaultConfig()
+	orig.LLM.FallbackProviders = []string{"groq", "openai"}
+	minS := 8
+	r := orig.Radars["systems-infra"]
+	r.MinScore = &minS
+	orig.Radars["systems-infra"] = r
+
+	cp := orig.Clone()
+	cp.LLM.FallbackProviders[0] = "anthropic"
+	delete(cp.Radars, "systems-infra")
+	cp.Radars["new-radar"] = RadarConfig{Enabled: true}
+
+	if orig.LLM.FallbackProviders[0] != "groq" {
+		t.Fatalf("Clone mutated original FallbackProviders: %v", orig.LLM.FallbackProviders)
+	}
+	if _, ok := orig.Radars["systems-infra"]; !ok {
+		t.Fatalf("Clone mutated original Radars map")
+	}
+	if _, ok := orig.Radars["new-radar"]; ok {
+		t.Fatalf("Clone leaked new radar into original map")
+	}
+}
+
 func contains(s, sub string) bool {
 	return len(s) >= len(sub) && (s == sub || len(sub) == 0 || indexString(s, sub) >= 0)
 }

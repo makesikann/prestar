@@ -195,14 +195,16 @@ func (m *ExploreModel) applySearchFilter() {
 }
 
 func (m ExploreModel) runScanCmd() tea.Cmd {
+	cfgSnap := m.cfg.Clone()
+	radarName := m.radarNames[m.radarIdx]
 	return func() tea.Msg {
-		ghClient := github.NewClient(m.cfg.EffectiveGitHubToken())
-		scorer, autoNoLLM, err := llm.NewScorerOrNoop(m.cfg, false)
+		ghClient := github.NewClient(cfgSnap.EffectiveGitHubToken())
+		scorer, autoNoLLM, err := llm.NewScorerOrNoop(cfgSnap, false)
 		if err != nil {
 			return scanFinishedMsg{err: err}
 		}
-		rep, err := scanner.Run(context.Background(), m.cfg, m.store, ghClient, scorer, scanner.ScanOptions{
-			RadarName: m.radarNames[m.radarIdx],
+		rep, err := scanner.Run(context.Background(), cfgSnap, m.store, ghClient, scorer, scanner.ScanOptions{
+			RadarName: radarName,
 			NoLLM:     autoNoLLM,
 		})
 		return scanFinishedMsg{report: rep, autoNoLLM: autoNoLLM, err: err}
@@ -210,14 +212,16 @@ func (m ExploreModel) runScanCmd() tea.Cmd {
 }
 
 func (m ExploreModel) runUnscoredRescoreCmd() tea.Cmd {
+	cfgSnap := m.cfg.Clone()
+	radarName := m.radarNames[m.radarIdx]
 	return func() tea.Msg {
-		ghClient := github.NewClient(m.cfg.EffectiveGitHubToken())
-		scorer, err := llm.NewScorer(m.cfg, false)
+		ghClient := github.NewClient(cfgSnap.EffectiveGitHubToken())
+		scorer, err := llm.NewScorer(cfgSnap, false)
 		if err != nil {
 			return rescoreFinishedMsg{err: err}
 		}
-		rep, err := scanner.Rescore(context.Background(), m.cfg, m.store, ghClient, scorer, scanner.RescoreOptions{
-			RadarName:    m.radarNames[m.radarIdx],
+		rep, err := scanner.Rescore(context.Background(), cfgSnap, m.store, ghClient, scorer, scanner.RescoreOptions{
+			RadarName:    radarName,
 			OnlyUnscored: true,
 		})
 		return rescoreFinishedMsg{report: rep, err: err}
@@ -225,6 +229,39 @@ func (m ExploreModel) runUnscoredRescoreCmd() tea.Cmd {
 }
 
 func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Always handle background scan/rescore completion even while Settings Studio is open,
+	// so m.scanning never stays permanently locked.
+	switch msg := msg.(type) {
+	case scanFinishedMsg:
+		m.scanning = false
+		if msg.err != nil {
+			m.errMsg = msg.err.Error()
+			return m, nil
+		}
+		m.errMsg = ""
+		if msg.autoNoLLM {
+			m.toast = fmt.Sprintf(i18n.T("Scan finished: %d new candidates (signals + velocity)", "Tarama tamamlandı: %d yeni aday (sinyal + ivme)"), len(msg.report.NewQualified))
+		} else {
+			m.toast = fmt.Sprintf(i18n.T("Scan finished: %d new candidates (RPD: %d)", "Tarama tamamlandı: %d yeni aday (RPD: %d)"), len(msg.report.NewQualified), msg.report.LLMRequests)
+		}
+		if m.inSettings {
+			return m, nil
+		}
+		return m, m.loadReposCmd()
+	case rescoreFinishedMsg:
+		m.scanning = false
+		if msg.err != nil {
+			m.errMsg = msg.err.Error()
+			return m, nil
+		}
+		m.errMsg = ""
+		m.toast = fmt.Sprintf(i18n.T("Unscored entries scored: %d/%d repos (RPD: %d)", "Puansız kayıtlar puanlandı: %d/%d repo (RPD: %d)"), msg.report.Rescored, msg.report.TotalSelected, msg.report.LLMRequests)
+		if m.inSettings {
+			return m, nil
+		}
+		return m, m.loadReposCmd()
+	}
+
 	if m.inSettings {
 		if ws, ok := msg.(tea.WindowSizeMsg); ok {
 			m.width = ws.Width
@@ -264,28 +301,6 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.allRepos = msg.repos
 		m.applySearchFilter()
-	case scanFinishedMsg:
-		m.scanning = false
-		if msg.err != nil {
-			m.errMsg = msg.err.Error()
-			return m, nil
-		}
-		m.errMsg = ""
-		if msg.autoNoLLM {
-			m.toast = fmt.Sprintf(i18n.T("Scan finished: %d new candidates (signals + velocity)", "Tarama tamamlandı: %d yeni aday (sinyal + ivme)"), len(msg.report.NewQualified))
-		} else {
-			m.toast = fmt.Sprintf(i18n.T("Scan finished: %d new candidates (RPD: %d)", "Tarama tamamlandı: %d yeni aday (RPD: %d)"), len(msg.report.NewQualified), msg.report.LLMRequests)
-		}
-		return m, m.loadReposCmd()
-	case rescoreFinishedMsg:
-		m.scanning = false
-		if msg.err != nil {
-			m.errMsg = msg.err.Error()
-			return m, nil
-		}
-		m.errMsg = ""
-		m.toast = fmt.Sprintf(i18n.T("Unscored entries scored: %d/%d repos (RPD: %d)", "Puansız kayıtlar puanlandı: %d/%d repo (RPD: %d)"), msg.report.Rescored, msg.report.TotalSelected, msg.report.LLMRequests)
-		return m, m.loadReposCmd()
 	case tea.KeyMsg:
 		if m.searching {
 			switch msg.String() {

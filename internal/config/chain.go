@@ -36,8 +36,8 @@ func DefaultProviderModels(provider string) []string {
 		}
 	case "groq":
 		return []string{
-			"llama-3.3-70b-versatile",
-			"llama-3.1-8b-instant",
+			"openai/gpt-oss-120b",
+			"openai/gpt-oss-20b",
 		}
 	case "openai":
 		return []string{
@@ -45,7 +45,7 @@ func DefaultProviderModels(provider string) []string {
 		}
 	case "anthropic":
 		return []string{
-			"claude-3-5-haiku-latest",
+			"claude-haiku-5-5",
 		}
 	case "ollama":
 		return []string{
@@ -74,8 +74,9 @@ func KnownModelCatalog(provider string) []string {
 		}
 	case "groq":
 		return []string{
-			"llama-3.3-70b-versatile",
-			"llama-3.1-8b-instant",
+			"openai/gpt-oss-120b",
+			"openai/gpt-oss-20b",
+			"qwen/qwen3.6-27b",
 		}
 	case "openai":
 		return []string{
@@ -85,8 +86,9 @@ func KnownModelCatalog(provider string) []string {
 		}
 	case "anthropic":
 		return []string{
-			"claude-3-5-haiku-latest",
-			"claude-3-7-sonnet-latest",
+			"claude-haiku-5-5",
+			"claude-sonnet-5-5",
+			"claude-haiku-4-5-20251001",
 		}
 	case "ollama":
 		return []string{
@@ -118,14 +120,20 @@ func ModelQuotaHint(provider, model string) string {
 		return i18n.T("20 RPD · Legacy Default", "20 RPD · Eski Varsayılan")
 	case "gemma-4-31b-it", "gemma-4-26b-a4b-it":
 		return "14.4K RPD · 30 RPM · 16K TPM"
-	case "llama-3.3-70b-versatile":
-		return i18n.T("Groq 70B Fast", "Groq 70B Hızlı")
-	case "llama-3.1-8b-instant":
-		return i18n.T("Groq 8B High Quota", "Groq 8B Yüksek Kota")
+	case "openai/gpt-oss-120b":
+		return i18n.T("Groq GPT-OSS 120B (Recommended)", "Groq GPT-OSS 120B (Önerilen)")
+	case "openai/gpt-oss-20b":
+		return i18n.T("Groq GPT-OSS 20B Fast", "Groq GPT-OSS 20B Hızlı")
+	case "qwen/qwen3.6-27b":
+		return i18n.T("Groq Qwen 3.6 27B (Preview)", "Groq Qwen 3.6 27B (Önizleme)")
 	case "gpt-4o-mini", "gpt-4.1-mini":
 		return i18n.T("OpenAI Budget", "OpenAI Ekonomik")
-	case "claude-3-5-haiku-latest":
-		return "Anthropic Haiku"
+	case "claude-haiku-5-5":
+		return i18n.T("Anthropic Haiku 5.5 (Recommended)", "Anthropic Haiku 5.5 (Önerilen)")
+	case "claude-sonnet-5-5":
+		return "Anthropic Sonnet 5.5"
+	case "claude-haiku-4-5-20251001":
+		return i18n.T("Anthropic Haiku 4.5 (Legacy)", "Anthropic Haiku 4.5 (Eski)")
 	default:
 		if strings.EqualFold(provider, "ollama") {
 			return i18n.T("Local Ollama (No Quota)", "Lokal Ollama (Kota Yok)")
@@ -553,12 +561,15 @@ func isCustomOpenAIEndpoint(rawURL string) bool {
 
 func isForeignStockDefault(provider, model string) bool {
 	foreign := map[string]string{
-		"gemini-3.5-flash-lite":   "gemini",
-		"gemini-2.5-flash":        "gemini",
-		"gpt-4o-mini":             "openai",
-		"llama-3.3-70b-versatile": "groq",
-		"claude-3-5-haiku-latest": "anthropic",
-		"qwen2.5:7b":              "ollama",
+		"gemini-3.5-flash-lite":     "gemini",
+		"gemini-2.5-flash":          "gemini",
+		"gpt-4o-mini":               "openai",
+		"openai/gpt-oss-120b":       "groq",
+		"llama-3.3-70b-versatile":   "groq",
+		"claude-haiku-5-5":          "anthropic",
+		"claude-3-5-haiku-latest":   "anthropic",
+		"claude-haiku-4-5-20251001": "anthropic",
+		"qwen2.5:7b":                "ollama",
 	}
 	if owner, ok := foreign[model]; ok && owner != provider {
 		return true
