@@ -23,9 +23,9 @@ type FallbackStats struct {
 	TrippedReasons     map[string]string
 }
 
-// SummaryLine formats a compact 1-line summary of which targets served requests.
+// SummaryLine formats a compact 1-line summary of which targets served requests and any tripped circuit-breakers.
 func (s FallbackStats) SummaryLine() string {
-	if len(s.CallsByTarget) == 0 && s.FallbacksTriggered == 0 {
+	if len(s.CallsByTarget) == 0 && s.FallbacksTriggered == 0 && len(s.TrippedReasons) == 0 {
 		return ""
 	}
 	var keys []string
@@ -43,6 +43,23 @@ func (s FallbackStats) SummaryLine() string {
 			line += fmt.Sprintf(" · fallback: %d geçiş", s.FallbacksTriggered)
 		} else {
 			line = fmt.Sprintf("fallback: %d geçiş (tüm hedefler tükendi)", s.FallbacksTriggered)
+		}
+	}
+	if len(s.TrippedReasons) > 0 {
+		var tKeys []string
+		for k := range s.TrippedReasons {
+			tKeys = append(tKeys, k)
+		}
+		sort.Strings(tKeys)
+		var tParts []string
+		for _, k := range tKeys {
+			tParts = append(tParts, fmt.Sprintf("%s (%s)", k, s.TrippedReasons[k]))
+		}
+		trippedLine := "devre dışı: " + strings.Join(tParts, ", ")
+		if line != "" {
+			line += " · " + trippedLine
+		} else {
+			line = trippedLine
 		}
 	}
 	return line
@@ -161,6 +178,13 @@ func (f *FallbackScorer) Stats() FallbackStats {
 	tripped := make(map[string]string)
 	for k, v := range f.trippedProvider {
 		tripped["provider:"+k] = v
+	}
+	for k, v := range f.trippedKey {
+		if prov, rawKey, ok := strings.Cut(k, "|"); ok {
+			tripped["key:"+prov+"/"+config.MaskSecret(rawKey)] = v
+		} else {
+			tripped["key:"+config.MaskSecret(k)] = v
+		}
 	}
 	for k, v := range f.trippedModel {
 		tripped["model:"+k] = v

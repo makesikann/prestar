@@ -81,6 +81,10 @@ func TestFallbackScorer3TierCircuitBreaker(t *testing.T) {
 	if atomic.LoadInt32(&s0.calls) != 1 || atomic.LoadInt32(&s1.calls) != 1 || atomic.LoadInt32(&s3.calls) != 2 {
 		t.Fatalf("unexpected circuit breaker call counts: s0=%d s1=%d s2=%d s3=%d", s0.calls, s1.calls, s2.calls, s3.calls)
 	}
+	summary := fs.Stats().SummaryLine()
+	if !strings.Contains(summary, "devre dışı:") || !strings.Contains(summary, "401") || !strings.Contains(summary, "429") || strings.Contains(summary, "bad-key-1111") {
+		t.Fatalf("unexpected SummaryLine (must show masked tripped reasons without leaking raw key): %q", summary)
+	}
 }
 
 func TestGemma16KPayloadAdaptation(t *testing.T) {
