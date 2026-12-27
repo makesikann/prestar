@@ -1108,7 +1108,7 @@ func (m SettingsModel) buildRows() []settingsRow {
 	switch m.tab {
 	case settingsTabLLM:
 		rows = append(rows,
-			settingsRow{kind: itemAction, id: "test_chain_btn", label: "[⚡ Aktif API & Fallback Zincirini Test Et]", value: "t: seçili · T: tüm zincir"},
+			settingsRow{kind: itemAction, id: "test_chain_btn", label: "[Aktif API & Fallback Zincirini Test Et]", value: "t: seçili · T: tüm zincir"},
 			settingsRow{kind: itemAction, id: "primary_provider", label: "Birincil Sağlayıcı", value: "< " + m.cfg.LLM.Provider + " >"},
 			settingsRow{kind: itemAction, id: "language", label: "LLM Özet Dili", value: "< " + m.cfg.Language + " >"},
 			settingsRow{kind: itemAction, id: "batch_size", label: "RPD Paket Boyutu (batch_size)", value: fmt.Sprintf("< %d repo / tek HTTP isteği >", m.cfg.LLM.BatchSize)},
@@ -1183,7 +1183,7 @@ func (m SettingsModel) buildRows() []settingsRow {
 			ghVal += " [ENV]"
 		}
 		rows = append(rows,
-			settingsRow{kind: itemAction, id: "test_chain_btn", label: "[⚡ GitHub & Tüm Aktif API Anahtarlarını Test Et]", value: "Enter/T"},
+			settingsRow{kind: itemAction, id: "test_chain_btn", label: "[GitHub & Tüm Aktif API Anahtarlarını Test Et]", value: "Enter/T"},
 			settingsRow{kind: itemHeader, label: "── GitHub GraphQL Erişimi (Enter: düzenle · t: test · x: temizle) ──"},
 			settingsRow{kind: itemAction, id: "github_token", label: "GitHub Token", value: ghVal},
 			settingsRow{kind: itemHeader, label: "── Çoklu LLM Anahtarları (Enter: ekle · u/d veya K/J: taşı · t: test · x: sil) ──"},
@@ -1241,7 +1241,7 @@ func (m SettingsModel) buildRows() []settingsRow {
 	case settingsTabRadars:
 		rows = append(rows,
 			settingsRow{kind: itemAction, id: "new_radar", label: "[+ Yeni Özel Radar Profili Oluştur]", value: "n"},
-			settingsRow{kind: itemAction, id: "sync_presets", label: "[↻ 6 Dengeli Varsayılan Şablonu Senkronize Et]", value: "P"},
+			settingsRow{kind: itemAction, id: "sync_presets", label: "[6 Dengeli Varsayılan Şablonu Senkronize Et]", value: "P"},
 			settingsRow{kind: itemHeader, label: "── Kayıtlı Radarlar (Space: aç/kapa · Enter: düzenle · x: sil) ──"},
 		)
 		var names []string
