@@ -363,7 +363,7 @@ WHERE full_name = ?`
 	}
 	rows, _ := res.RowsAffected()
 	if rows == 0 {
-		return fmt.Errorf("repo %q bulunamadı", u.FullName)
+		return fmt.Errorf("repo %q not found", u.FullName)
 	}
 
 	// Deduplicate snapshots recorded within 10 minutes with the same star count.

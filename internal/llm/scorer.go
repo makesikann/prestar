@@ -3,8 +3,11 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/makesikann/prestar/internal/i18n"
 )
 
 // ScoreInput LLM değerlendirmesi için depo meta verilerini ve temizlenmiş README içeriğini taşır.
@@ -121,13 +124,13 @@ func ParseScoreJSON(raw string) (ScoreResult, error) {
 	start := strings.Index(cleaned, "{")
 	end := strings.LastIndex(cleaned, "}")
 	if start < 0 || end <= start {
-		return ScoreResult{}, fmt.Errorf("LLM çıktısında JSON nesnesi bulunamadı")
+		return ScoreResult{}, errors.New(i18n.T("no JSON object found in LLM output", "LLM çıktısında JSON nesnesi bulunamadı"))
 	}
 	cleaned = cleaned[start : end+1]
 
 	var res ScoreResult
 	if err := json.Unmarshal([]byte(cleaned), &res); err != nil {
-		return ScoreResult{}, fmt.Errorf("LLM puan JSON'u çözümlenemedi: %w", err)
+		return ScoreResult{}, fmt.Errorf("%s: %w", i18n.T("failed to parse LLM score JSON", "LLM puan JSON'u çözümlenemedi"), err)
 	}
 	return normalizeResult(res), nil
 }
@@ -146,7 +149,7 @@ func ParseMultiScoreJSON(raw string, expected []ScoreInput) (map[string]ScoreRes
 		arrEnd := strings.LastIndex(cleaned, "]")
 		if arrEnd > arrStart {
 			if err := json.Unmarshal([]byte(cleaned[arrStart:arrEnd+1]), &items); err != nil {
-				return nil, fmt.Errorf("LLM toplu dizisi çözümlenemedi: %w", err)
+				return nil, fmt.Errorf("%s: %w", i18n.T("failed to parse LLM batch array", "LLM toplu dizisi çözümlenemedi"), err)
 			}
 		}
 	} else if objStart >= 0 {
@@ -156,14 +159,14 @@ func ParseMultiScoreJSON(raw string, expected []ScoreInput) (map[string]ScoreRes
 				Results []ScoreResult `json:"results"`
 			}
 			if err := json.Unmarshal([]byte(cleaned[objStart:objEnd+1]), &wrapper); err != nil {
-				return nil, fmt.Errorf("LLM toplu nesnesi çözümlenemedi: %w", err)
+				return nil, fmt.Errorf("%s: %w", i18n.T("failed to parse LLM batch object", "LLM toplu nesnesi çözümlenemedi"), err)
 			}
 			items = wrapper.Results
 		}
 	}
 
 	if len(items) == 0 {
-		return nil, fmt.Errorf("LLM çıktısında toplu sonuç bulunamadı")
+		return nil, errors.New(i18n.T("no batch results found in LLM output", "LLM çıktısında toplu sonuç bulunamadı"))
 	}
 
 	canonical := make(map[string]string, len(expected))
@@ -187,7 +190,7 @@ func ParseMultiScoreJSON(raw string, expected []ScoreInput) (map[string]ScoreRes
 	}
 
 	if len(out) == 0 {
-		return nil, fmt.Errorf("toplu yanıt beklenen depo adlarının hiçbiriyle eşleşmedi")
+		return nil, errors.New(i18n.T("batch response matched none of the expected repository names", "toplu yanıt beklenen depo adlarının hiçbiriyle eşleşmedi"))
 	}
 	return out, nil
 }
