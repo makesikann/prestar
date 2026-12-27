@@ -437,7 +437,7 @@ func TestExploreModelSignalsModeViewAndRightPane(t *testing.T) {
 	_, _ = cfgWithLLM.AddAPIKey("gemini", "test-key-123456")
 	m.cfg = cfgWithLLM
 	viewWithLLM := m.View()
-	for _, want := range []string{"ai:7+", "[--]", "Tip: Press 'u' to score this candidate."} {
+	for _, want := range []string{"min:7+", "[--]", "Tip: Press 'u' to score this candidate."} {
 		if !strings.Contains(viewWithLLM, want) {
 			t.Fatalf("expected %q in View() when AI is configured, got:\n%s", want, viewWithLLM)
 		}

@@ -1,5 +1,7 @@
 package config
 
+import "github.com/makesikann/prestar/internal/i18n"
+
 // PresetOrder returns the deterministic display order of the built-in balanced v0.2 radars.
 func PresetOrder() []string {
 	return []string{
@@ -15,6 +17,44 @@ func PresetOrder() []string {
 // LegacyPresetNames returns old v0.1 preset names replaced by the balanced v0.2 set.
 func LegacyPresetNames() []string {
 	return []string{"early-ai-cli", "devtools-watch"}
+}
+
+// PresetDescription returns a localized description for built-in radar presets, falling back to fallbackDesc for custom radars.
+func PresetDescription(name, fallbackDesc string) string {
+	switch name {
+	case "systems-infra":
+		return i18n.T(
+			"Databases, compilers, proxies, kernels, and high-performance systems infrastructure",
+			"Veritabanları, derleyiciler, proxy'ler, çekirdek ve yüksek performanslı sistem altyapıları",
+		)
+	case "devtools-cli":
+		return i18n.T(
+			"Pure terminal, TUI, Git, linter, profiler, and developer productivity tools (no AI)",
+			"Saf terminal, TUI, Git, linter, profiler ve geliştirici üretkenlik araçları (AI hariç)",
+		)
+	case "web-selfhosted":
+		return i18n.T(
+			"Modern web frameworks, backend tooling, and self-hosted open-source SaaS alternatives",
+			"Modern web çatıları, backend araçları ve self-hosted açık kaynak alternatifler",
+		)
+	case "security-net":
+		return i18n.T(
+			"Cybersecurity, fuzzing, network analysis, static scanning, and reverse engineering tools",
+			"Güvenlik, fuzzing, ağ analizi, statik tarama ve tersine mühendislik araçları",
+		)
+	case "early-ai":
+		return i18n.T(
+			"Isolated next-gen AI infrastructure, local model runners, and original agent tooling",
+			"Ayrılmış AI altyapıları, lokal model çalıştırıcılar ve özgün ajan araçları",
+		)
+	case "oss-contrib":
+		return i18n.T(
+			"Active open-source projects friendly to contributors (good first issue)",
+			"Katkı dostu aktif açık kaynak projeler (good first issue)",
+		)
+	default:
+		return fallbackDesc
+	}
 }
 
 // Presets returns 6 balanced built-in radar profiles spanning diverse engineering domains.

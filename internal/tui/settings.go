@@ -26,13 +26,13 @@ const (
 func settingsTabTitle(idx int) string {
 	switch idx {
 	case settingsTabRadars:
-		return i18n.T("1. RADAR PROFILES", "1. RADAR PROFİLLERİ")
+		return i18n.T("1. RADARS", "1. RADARLAR")
 	case settingsTabDefaults:
-		return i18n.T("2. FILTERS & THRESHOLDS", "2. FİLTRE & BARAJLAR")
+		return i18n.T("2. FILTERS", "2. FİLTRELER")
 	case settingsTabKeys:
 		return i18n.T("3. API KEYS", "3. API ANAHTARLARI")
 	case settingsTabLLM:
-		return "4. LLM & FALLBACK"
+		return i18n.T("4. AI & FALLBACK", "4. AI & YEDEK")
 	default:
 		return ""
 	}
@@ -327,7 +327,7 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.probeStatuses[pr.Target.Label()] = pr
 		m.keyProbeStatuses[fmt.Sprintf("%s#%d", pr.Target.Provider, pr.Target.KeyIndex)] = pr
 		if pr.OK {
-			m.toast = fmt.Sprintf(i18n.T("✓ %s working (%dms · JSON score:%d/%s)", "✓ %s çalışıyor (%dms · JSON puan:%d/%s)"), pr.Target.Label(), pr.Latency.Milliseconds(), pr.Score, pr.Category)
+			m.toast = fmt.Sprintf(i18n.T("✓ %s OK (%dms · score:%d)", "✓ %s OK (%dms · puan:%d)"), pr.Target.Label(), pr.Latency.Milliseconds(), pr.Score)
 		} else {
 			m.errMsg = fmt.Sprintf(i18n.T("✗ %s failed (%dms): %s", "✗ %s başarısız (%dms): %s"), pr.Target.Label(), pr.Latency.Milliseconds(), pr.Error)
 		}
@@ -359,7 +359,7 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if okCount == len(msg.results) && (!msg.ghChecked || msg.ghOK) {
-			m.toast = fmt.Sprintf(i18n.T("✓ Full chain test passed: %d/%d LLM targets ready", "✓ Tüm zincir testi başarılı: %d/%d LLM hedefi hazır"), okCount, len(msg.results))
+			m.toast = fmt.Sprintf(i18n.T("✓ Test passed: %d/%d targets ready", "✓ Test geçti: %d/%d hedef hazır"), okCount, len(msg.results))
 		} else {
 			m.toast = fmt.Sprintf(i18n.T("Chain test completed: %d/%d LLM targets passed (details in right pane)", "Zincir testi tamamlandı: %d/%d LLM hedefi başarılı (sağ panelde detaylar)"), okCount, len(msg.results))
 		}
@@ -468,7 +468,7 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.pendingConfirm = ""
 				added, updated, removed := m.cfg.SyncPresets(true)
-				m.saveNow(fmt.Sprintf(i18n.T("6 balanced presets synced (+%d/~%d/-%d)", "6 dengeli preset senkronize edildi (+%d/~%d/-%d)"), len(added), len(updated), len(removed)))
+				m.saveNow(fmt.Sprintf(i18n.T("6 presets updated (+%d/~%d/-%d)", "6 şablon güncellendi (+%d/~%d/-%d)"), len(added), len(updated), len(removed)))
 				return m, nil
 			}
 		}

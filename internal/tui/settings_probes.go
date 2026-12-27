@@ -113,7 +113,7 @@ func (m SettingsModel) startContextualProbe(row settingsRow) (tea.Model, tea.Cmd
 			return m, nil
 		}
 		m.testing = true
-		m.testingLabel = i18n.T("Testing GitHub GraphQL token...", "GitHub GraphQL token test ediliyor...")
+		m.testingLabel = i18n.T("Testing GitHub connection...", "GitHub bağlantısı test ediliyor...")
 		cmd := func() tea.Msg {
 			login, rem, lat, err := github.NewClient(ghTok).Ping(context.Background())
 			if err != nil {

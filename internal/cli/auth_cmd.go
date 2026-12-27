@@ -16,7 +16,7 @@ import (
 func newAuthCmd() *cobra.Command {
 	authCmd := &cobra.Command{
 		Use:   "auth",
-		Short: i18n.T("Connect or inspect your GitHub account via OAuth Device Flow", "GitHub hesabınızı OAuth Device Flow ile bağlayın veya kontrol edin"),
+		Short: i18n.T("Connect or check your GitHub account", "GitHub hesabınızı bağlayın veya kontrol edin"),
 	}
 
 	loginCmd := &cobra.Command{
@@ -55,7 +55,7 @@ func newAuthCmd() *cobra.Command {
 
 			login, rem, lat, pingErr := github.NewClient(token).Ping(ctx)
 			if pingErr == nil {
-				fmt.Printf(i18n.T("Connected as @%s (%d GraphQL quota left · %dms). Saved to %s\n", "@%s olarak bağlandı (%d GraphQL kota kalan · %dms). Kaydedildi: %s\n"), login, rem, lat.Milliseconds(), cfgPath)
+				fmt.Printf(i18n.T("Connected as @%s (%d API req left · %dms). Saved to %s\n", "@%s olarak bağlandı (%d kota kalan · %dms). Kaydedildi: %s\n"), login, rem, lat.Milliseconds(), cfgPath)
 			} else {
 				fmt.Printf(i18n.T("Token saved to %s (%s)\n", "Token kaydedildi: %s (%s)\n"), cfgPath, config.MaskSecret(token))
 			}
@@ -84,7 +84,7 @@ func newAuthCmd() *cobra.Command {
 				fmt.Printf(i18n.T("GitHub [%s]: %s — ERROR: %v\n", "GitHub [%s]: %s — HATA: %v\n"), src, config.MaskSecret(tok), pingErr)
 				return nil
 			}
-			fmt.Printf(i18n.T("GitHub [%s]: @%s (%s · %d GraphQL quota left · %dms)\n", "GitHub [%s]: @%s (%s · %d GraphQL kota kalan · %dms)\n"), src, login, config.MaskSecret(tok), rem, lat.Milliseconds())
+			fmt.Printf(i18n.T("GitHub [%s]: @%s (%s · %d API req left · %dms)\n", "GitHub [%s]: @%s (%s · %d kota kalan · %dms)\n"), src, login, config.MaskSecret(tok), rem, lat.Milliseconds())
 			return nil
 		},
 	}

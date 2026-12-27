@@ -13,7 +13,7 @@ import (
 func newTUICmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "tui",
-		Short: i18n.T("Open the interactive Bubble Tea repository explorer", "İnteraktif Bubble Tea repo inceleme ekranını açar"),
+		Short: i18n.T("Open the interactive repo list", "Etkileşimli repo listesini açar"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, cfgPath, st, err := loadRuntime()
 			if err != nil {
@@ -28,7 +28,7 @@ func newTUICmd() *cobra.Command {
 func newBookmarkCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "bookmark <owner/repo>",
-		Short: i18n.T("Bookmark a repository", "Bir repoyu favorilere (bookmarked) ekler"),
+		Short: i18n.T("Bookmark a repo", "Bir repoyu favorilere ekler"),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, _, st, err := loadRuntime()
@@ -48,7 +48,7 @@ func newBookmarkCmd() *cobra.Command {
 func newDismissCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "dismiss <owner/repo>",
-		Short: i18n.T("Dismiss a repository", "Bir repoyu gizler (dismissed)"),
+		Short: i18n.T("Dismiss a repo", "Bir repoyu gizler"),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, _, st, err := loadRuntime()

@@ -209,21 +209,21 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 	case "max_repos":
 		if key == "left" || key == "h" {
 			m.cfg.LLM.MaxReposPerScan = maxInt(0, m.cfg.LLM.MaxReposPerScan-8)
-			m.saveNow(fmt.Sprintf(i18n.T("Max repos/scan: %d", "Max repo/scan: %d"), m.cfg.LLM.MaxReposPerScan))
+			m.saveNow(fmt.Sprintf(i18n.T("Scan limit: %d", "Tarama limiti: %d"), m.cfg.LLM.MaxReposPerScan))
 		} else if key == "right" || key == "l" || key == " " || key == "enter" {
 			m.cfg.LLM.MaxReposPerScan = minInt(320, m.cfg.LLM.MaxReposPerScan+8)
-			m.saveNow(fmt.Sprintf(i18n.T("Max repos/scan: %d", "Max repo/scan: %d"), m.cfg.LLM.MaxReposPerScan))
+			m.saveNow(fmt.Sprintf(i18n.T("Scan limit: %d", "Tarama limiti: %d"), m.cfg.LLM.MaxReposPerScan))
 		}
 	case "concurrency":
 		if key == "left" || key == "h" {
 			if m.cfg.LLM.Concurrency > 1 {
 				m.cfg.LLM.Concurrency--
-				m.saveNow(fmt.Sprintf("Concurrency: %d", m.cfg.LLM.Concurrency))
+				m.saveNow(fmt.Sprintf(i18n.T("Parallelism: %d", "Eşzamanlı: %d"), m.cfg.LLM.Concurrency))
 			}
 		} else if key == "right" || key == "l" || key == " " || key == "enter" {
 			if m.cfg.LLM.Concurrency < 8 {
 				m.cfg.LLM.Concurrency++
-				m.saveNow(fmt.Sprintf("Concurrency: %d", m.cfg.LLM.Concurrency))
+				m.saveNow(fmt.Sprintf(i18n.T("Parallelism: %d", "Eşzamanlı: %d"), m.cfg.LLM.Concurrency))
 			}
 		}
 	case "delay_ms":
@@ -237,7 +237,11 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 	case "save_unscored":
 		if key == " " || key == "enter" || key == "left" || key == "right" {
 			m.cfg.LLM.SaveUnscoredOnFailure = !m.cfg.LLM.SaveUnscoredOnFailure
-			m.saveNow(fmt.Sprintf(i18n.T("Zero-loss unscored save: %v", "Sıfır kayıp puansız kayıt: %v"), m.cfg.LLM.SaveUnscoredOnFailure))
+			state := i18n.T("off", "kapalı")
+			if m.cfg.LLM.SaveUnscoredOnFailure {
+				state = i18n.T("on", "açık")
+			}
+			m.saveNow(fmt.Sprintf(i18n.T("Save unscored: %s", "Puansız kayıt: %s"), state))
 		}
 	case "fb_provider":
 		fb := m.cfg.VisibleFallbackProviders()
@@ -467,7 +471,7 @@ func (m SettingsModel) handleRadarsTabRow(row settingsRow, key string) (tea.Mode
 			}
 			m.pendingConfirm = ""
 			added, updated, removed := m.cfg.SyncPresets(true)
-			m.saveNow(fmt.Sprintf(i18n.T("6 balanced presets synced (+%d/~%d/-%d)", "6 dengeli preset senkronize edildi (+%d/~%d/-%d)"), len(added), len(updated), len(removed)))
+			m.saveNow(fmt.Sprintf(i18n.T("6 presets updated (+%d/~%d/-%d)", "6 şablon güncellendi (+%d/~%d/-%d)"), len(added), len(updated), len(removed)))
 		}
 	case "radar_row":
 		r, ok := m.cfg.Radars[row.radar]
@@ -479,7 +483,11 @@ func (m SettingsModel) handleRadarsTabRow(row settingsRow, key string) (tea.Mode
 			m.pendingConfirm = ""
 			r.Enabled = !r.Enabled
 			m.cfg.Radars[row.radar] = r
-			m.saveNow(fmt.Sprintf(i18n.T("Radar %s -> enabled=%v", "Radar %s -> aktif=%v"), row.radar, r.Enabled))
+			state := i18n.T("off", "kapalı")
+			if r.Enabled {
+				state = i18n.T("on", "açık")
+			}
+			m.saveNow(fmt.Sprintf(i18n.T("Radar %s: %s", "Radar %s: %s"), row.radar, state))
 		case "enter", "e":
 			m.pendingConfirm = ""
 			m.editingRadar = row.radar
@@ -564,37 +572,37 @@ func (m SettingsModel) handleRadarEditorKey(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 		if key == "left" || key == "h" {
 			r.PushedWithinDays = maxInt(0, r.PushedWithinDays-2)
 			m.cfg.Radars[m.editingRadar] = r
-			m.saveNow(i18n.T("pushed_within_days updated", "pushed_within_days güncellendi"))
+			m.saveNow(i18n.T("Last push window updated", "Son commit sınırı güncellendi"))
 		} else if key == "right" || key == "l" {
 			r.PushedWithinDays = minInt(365, r.PushedWithinDays+2)
 			m.cfg.Radars[m.editingRadar] = r
-			m.saveNow(i18n.T("pushed_within_days updated", "pushed_within_days güncellendi"))
+			m.saveNow(i18n.T("Last push window updated", "Son commit sınırı güncellendi"))
 		}
 	case 8:
 		if key == "left" || key == "h" {
 			r.CreatedWithinDays = maxInt(0, r.CreatedWithinDays-15)
 			m.cfg.Radars[m.editingRadar] = r
-			m.saveNow(i18n.T("created_within_days updated", "created_within_days güncellendi"))
+			m.saveNow(i18n.T("Repo age limit updated", "Repo yaşı güncellendi"))
 		} else if key == "right" || key == "l" {
 			r.CreatedWithinDays = minInt(730, r.CreatedWithinDays+15)
 			m.cfg.Radars[m.editingRadar] = r
-			m.saveNow(i18n.T("created_within_days updated", "created_within_days güncellendi"))
+			m.saveNow(i18n.T("Repo age limit updated", "Repo yaşı güncellendi"))
 		}
 	case 9:
 		if key == "left" || key == "h" {
 			r.BatchSize = maxInt(5, r.EffectiveBatchSize()-5)
 			m.cfg.Radars[m.editingRadar] = r
-			m.saveNow(i18n.T("batch_size updated", "batch_size güncellendi"))
+			m.saveNow(i18n.T("Batch size updated", "Paket boyutu güncellendi"))
 		} else if key == "right" || key == "l" {
 			r.BatchSize = minInt(100, r.EffectiveBatchSize()+5)
 			m.cfg.Radars[m.editingRadar] = r
-			m.saveNow(i18n.T("batch_size updated", "batch_size güncellendi"))
+			m.saveNow(i18n.T("Batch size updated", "Paket boyutu güncellendi"))
 		}
 	case 10:
 		if key == " " || key == "enter" || key == "left" || key == "right" {
 			r.GoodFirstIssues = !r.GoodFirstIssues
 			m.cfg.Radars[m.editingRadar] = r
-			m.saveNow(i18n.T("good_first_issues updated", "good_first_issues güncellendi"))
+			m.saveNow(i18n.T("GFI filter updated", "GFI filtresi güncellendi"))
 		}
 	case 11:
 		if key == " " || key == "enter" || key == "left" || key == "right" {
@@ -608,7 +616,7 @@ func (m SettingsModel) handleRadarEditorKey(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 			}
 			r.SearchSort = sorts[(cur+1)%len(sorts)]
 			m.cfg.Radars[m.editingRadar] = r
-			m.saveNow(i18n.T("search_sort updated", "search_sort güncellendi"))
+			m.saveNow(i18n.T("Sort updated", "Sıralama güncellendi"))
 		}
 	case 12:
 		if key == "enter" || key == "e" {

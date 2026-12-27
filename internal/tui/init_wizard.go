@@ -127,7 +127,7 @@ func (m InitWizardModel) stepLen() int {
 
 func (m InitWizardModel) View() string {
 	var b strings.Builder
-	b.WriteString(wizTitle.Render(i18n.T("prestar — First-Time Setup Wizard", "prestar — İlk Kurulum Sihirbazı")) + "\n")
+	b.WriteString(wizTitle.Render(i18n.T("prestar — Quick Setup", "prestar — Hızlı Kurulum")) + "\n")
 
 	switch m.cfg.GitHubTokenSource() {
 	case "gh-cli":
@@ -135,7 +135,7 @@ func (m InitWizardModel) View() string {
 	case "env", "config":
 		b.WriteString(wizBadge.Render(i18n.T("[✓ GITHUB_TOKEN detected]", "[✓ GITHUB_TOKEN algılandı]")) + "\n\n")
 	default:
-		b.WriteString(wizDim.Render(i18n.T("[!] GITHUB_TOKEN env var not found (can be configured later)", "[!] GITHUB_TOKEN ortam değişkeni bulunamadı (sonra ayarlanabilir)")) + "\n\n")
+		b.WriteString(wizDim.Render(i18n.T("[·] GitHub not connected — anonymous mode ready (connect later)", "[·] GitHub bağlı değil — anonim mod hazır (sonra bağlanır)")) + "\n\n")
 	}
 
 	switch m.step {
@@ -151,7 +151,7 @@ func (m InitWizardModel) View() string {
 			b.WriteString(prefix + line + "\n")
 		}
 	case stepProvider:
-		b.WriteString(wizSubtitle.Render(i18n.T("2/3 · Select LLM provider:", "2/3 · LLM sağlayıcısını seçin:")) + "\n\n")
+		b.WriteString(wizSubtitle.Render(i18n.T("2/3 · AI scoring (optional):", "2/3 · AI puanlama (opsiyonel):")) + "\n\n")
 		for i, p := range m.providers {
 			prefix := "  "
 			badge := ""
@@ -174,7 +174,7 @@ func (m InitWizardModel) View() string {
 				check = "[x]"
 			}
 			prefix := "  "
-			label := fmt.Sprintf("%s %s — %s", check, name, presets[name].Description)
+			label := fmt.Sprintf("%s %s — %s", check, name, config.PresetDescription(name, presets[name].Description))
 			if i == m.cursor {
 				prefix = "> "
 				label = wizSelected.Render(label)
@@ -210,23 +210,23 @@ func providerWizardLabel(p string) string {
 	switch p {
 	case "none":
 		return i18n.T(
-			"signals — Deterministic filters & star velocity (no API key needed)",
-			"signals — Deterministik filtreler ve yıldız ivmesi (API anahtarı gerekmez)",
+			"signals — Signals & star velocity only (no API key needed)",
+			"signals — Sadece sinyaller ve yıldız hızı (anahtar gerekmez)",
 		)
 	case "gemini":
 		return i18n.T(
-			"gemini — Google AI Studio (500 RPD free quota, recommended)",
-			"gemini — Google AI Studio (500 RPD ücretsiz kota, önerilen)",
+			"gemini — Google AI Studio (free daily quota, recommended)",
+			"gemini — Google AI Studio (günlük ücretsiz kota, önerilen)",
 		)
 	case "groq":
 		return i18n.T(
-			"groq — Fast Llama 3.3",
-			"groq — Hızlı Llama 3.3",
+			"groq — Fast open models",
+			"groq — Hızlı açık modeller",
 		)
 	case "openai":
 		return i18n.T(
-			"openai — OpenAI / Custom Proxy Base URL",
-			"openai — OpenAI / Özel Proxy Base URL",
+			"openai — OpenAI or compatible API",
+			"openai — OpenAI veya uyumlu API",
 		)
 	case "anthropic":
 		return "anthropic — Claude Haiku"

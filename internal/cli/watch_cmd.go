@@ -27,7 +27,7 @@ func newWatchCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			interval, err := time.ParseDuration(intervalStr)
 			if err != nil || interval <= 0 {
-				return fmt.Errorf(i18n.T("invalid interval %q (e.g. 6h, 30m)", "geçersiz interval %q (ör. 6h, 30m)"), intervalStr)
+				return fmt.Errorf(i18n.T("invalid interval %q (e.g. 6h, 30m)", "geçersiz aralık %q (ör. 6h, 30m)"), intervalStr)
 			}
 
 			cfg, _, st, err := loadRuntime()
@@ -52,8 +52,8 @@ func newWatchCmd() *cobra.Command {
 				return err
 			} else if autoNoLLM {
 				fmt.Println(i18n.T(
-					"Signal & velocity mode active (no API key needed). Optionally run 'prestar config' to add AI summaries and scoring.",
-					"Sinyal ve ivme modu aktif (API anahtarı gerekmez). İsterseniz 'prestar config' ile AI özet ve puanlama ekleyebilirsiniz.",
+					"Signals mode active (no API key needed). Optionally run 'prestar config' to add AI summaries and scoring.",
+					"Sinyal modu aktif (API anahtarı gerekmez). İsterseniz 'prestar config' ile AI özet ve puanlama ekleyebilirsiniz.",
 				))
 			}
 
@@ -102,7 +102,7 @@ func newWatchCmd() *cobra.Command {
 			for {
 				select {
 				case <-ctx.Done():
-					fmt.Println(i18n.T("\nWatch mode stopped.", "\nWatch modu durduruldu."))
+					fmt.Println(i18n.T("\nWatch mode stopped.", "\nOtomatik tarama durduruldu."))
 					return nil
 				case <-ticker.C:
 					runOnce()
@@ -112,6 +112,6 @@ func newWatchCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&intervalStr, "interval", "6h", i18n.T("Scan interval (e.g. 1h, 6h, 30m)", "Tarama aralığı (ör. 1h, 6h, 30m)"))
-	cmd.Flags().BoolVar(&noLLM, "no-llm", false, i18n.T("Scan using only deterministic GitHub signals and star velocity", "Yalnızca deterministik GitHub sinyalleri ve yıldız ivmesiyle tara"))
+	cmd.Flags().BoolVar(&noLLM, "no-llm", false, i18n.T("Scan with GitHub signals and velocity only (no AI)", "AI olmadan, sadece GitHub sinyalleri ve yıldız hızıyla tara"))
 	return cmd
 }

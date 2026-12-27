@@ -55,8 +55,8 @@ func NewRootCmd() *cobra.Command {
 
 	root := &cobra.Command{
 		Use:           "prestar",
-		Short:         i18n.T("GitHub early trend and open-source radar CLI & TUI tool", "GitHub erken trend ve açık kaynak radar CLI & TUI aracı"),
-		Long:          i18n.T("prestar — Pure Go tool that discovers quality GitHub repos before they trend using GraphQL, strict noise filtering, and LLM scoring.", "prestar — Henüz popülerleşmemiş kaliteli GitHub repolarını GraphQL + katı gürültü filtresi + LLM ile yakalayan saf Go aracı."),
+		Short:         i18n.T("Find early, quality GitHub repos in your terminal", "Erken aşama kaliteli GitHub repolarını terminalde bul"),
+		Long:          i18n.T("prestar — Find early, high-signal GitHub repos in your terminal before they trend. AI scoring is optional.", "prestar — Popülerleşmeden önce kaliteli GitHub repolarını terminalinde bul. AI puanlama opsiyoneldir."),
 		Version:       appVersion,
 		SilenceUsage:  true,
 		SilenceErrors: true,

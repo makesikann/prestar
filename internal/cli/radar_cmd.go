@@ -36,7 +36,7 @@ func newRadarCmd() *cobra.Command {
 				if r.Enabled {
 					state = i18n.T("on", "aktif")
 				}
-				fmt.Printf("- %-16s [%s] stars:%s pushed:%dd — %s\n", name, state, r.Stars, r.PushedWithinDays, r.Description)
+				fmt.Printf("- %-16s [%s] stars:%s pushed:%dd — %s\n", name, state, r.Stars, r.PushedWithinDays, config.PresetDescription(name, r.Description))
 			}
 			return nil
 		},
@@ -108,7 +108,7 @@ func newRadarCmd() *cobra.Command {
 	var replaceLegacy bool
 	syncCmd := &cobra.Command{
 		Use:   "sync-presets",
-		Short: i18n.T("Sync the 6 balanced v0.2 radar presets into the current config.toml", "6 dengeli v0.2 radar şablonunu mevcut config.toml dosyasına senkronize eder"),
+		Short: i18n.T("Sync the 6 default radar presets into config.toml", "6 varsayılan radar şablonunu config.toml dosyasına senkronize eder"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, cfgPath, _, err := config.Load(flagConfigPath)
 			if err != nil {
@@ -124,7 +124,7 @@ func newRadarCmd() *cobra.Command {
 			return nil
 		},
 	}
-	syncCmd.Flags().BoolVar(&replaceLegacy, "replace", false, i18n.T("Overwrite existing presets with current defaults and remove legacy v0.1 presets", "Mevcut preset'leri güncel varsayılanlarla ez ve eski v0.1 şablonlarını kaldır"))
+	syncCmd.Flags().BoolVar(&replaceLegacy, "replace", false, i18n.T("Overwrite existing presets with defaults and remove legacy ones", "Mevcut şablonları varsayılanlarla ez ve eski varsayılanları kaldır"))
 
 	radarCmd.AddCommand(listCmd, addCmd, enableCmd, disableCmd, syncCmd)
 	return radarCmd
@@ -145,6 +145,10 @@ func toggleRadar(name string, enabled bool) error {
 	if err := config.Save(cfgPath, cfg); err != nil {
 		return err
 	}
-	fmt.Printf("Radar %q -> enabled=%v\n", name, enabled)
+	state := i18n.T("off", "kapalı")
+	if enabled {
+		state = i18n.T("on", "açık")
+	}
+	fmt.Printf(i18n.T("Radar %q: %s\n", "Radar %q: %s\n"), name, state)
 	return nil
 }

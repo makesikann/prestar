@@ -19,14 +19,14 @@ func (m SettingsModel) buildRows() []settingsRow {
 	switch m.tab {
 	case settingsTabLLM:
 		rows = append(rows,
-			settingsRow{kind: itemAction, id: "test_chain_btn", label: i18n.T("[Test Active API & Fallback Chain]", "[Aktif API & Fallback Zincirini Test Et]"), value: i18n.T("t: selected · T: full chain", "t: seçili · T: tüm zincir")},
+			settingsRow{kind: itemAction, id: "test_chain_btn", label: i18n.T("[Test Connections]", "[Bağlantıları Test Et]"), value: i18n.T("t:sel T:all", "t:seçili T:tümü")},
 			settingsRow{kind: itemAction, id: "primary_provider", label: i18n.T("Primary Provider", "Birincil Sağlayıcı"), value: "< " + m.cfg.LLM.Provider + " >"},
-			settingsRow{kind: itemAction, id: "batch_size", label: i18n.T("RPD Batch Size (batch_size)", "RPD Paket Boyutu (batch_size)"), value: fmt.Sprintf(i18n.T("< %d repos / single HTTP req >", "< %d repo / tek HTTP isteği >"), m.cfg.LLM.BatchSize)},
-			settingsRow{kind: itemAction, id: "max_repos", label: i18n.T("Cap per Scan (max_repos)", "Tarama Başına Tavan (max_repos)"), value: fmt.Sprintf(i18n.T("< %d repos >", "< %d repo >"), m.cfg.LLM.MaxReposPerScan)},
-			settingsRow{kind: itemAction, id: "concurrency", label: i18n.T("Concurrent Workers (concurrency)", "Eşzamanlı Worker (concurrency)"), value: fmt.Sprintf("< %d >", m.cfg.LLM.Concurrency)},
-			settingsRow{kind: itemAction, id: "delay_ms", label: i18n.T("Request Delay (RPM guard)", "İstek Arası Bekleme (RPM koruma)"), value: fmt.Sprintf("< %d ms >", m.cfg.LLM.RequestDelayMs)},
-			settingsRow{kind: itemAction, id: "save_unscored", label: i18n.T("Zero Data Loss ([--] Last Resort)", "Sıfır Veri Kaybı ([--] Son Halka)"), value: boolCheck(m.cfg.LLM.SaveUnscoredOnFailure)},
-			settingsRow{kind: itemHeader, label: i18n.T("── Fallback Provider Order (Space: toggle · u/d: move · t: test) ──", "── Yedek Sağlayıcı Sırası (Space: aç/kapa · u/d: taşı · t: test) ──")},
+			settingsRow{kind: itemAction, id: "batch_size", label: i18n.T("Batch Size", "Paket Boyutu"), value: fmt.Sprintf(i18n.T("< %d/req >", "< %d repo/istek >"), m.cfg.LLM.BatchSize)},
+			settingsRow{kind: itemAction, id: "max_repos", label: i18n.T("Scan Limit", "Tarama Limiti"), value: fmt.Sprintf(i18n.T("< %d repos >", "< %d repo >"), m.cfg.LLM.MaxReposPerScan)},
+			settingsRow{kind: itemAction, id: "concurrency", label: i18n.T("Parallelism", "Eşzamanlı İş"), value: fmt.Sprintf("< %d >", m.cfg.LLM.Concurrency)},
+			settingsRow{kind: itemAction, id: "delay_ms", label: i18n.T("Request Delay", "İstek Bekleme"), value: fmt.Sprintf("< %d ms >", m.cfg.LLM.RequestDelayMs)},
+			settingsRow{kind: itemAction, id: "save_unscored", label: i18n.T("Save Unscored", "Puansız Kaydet"), value: boolCheck(m.cfg.LLM.SaveUnscoredOnFailure)},
+			settingsRow{kind: itemHeader, label: i18n.T("── Fallback Order ──", "── Yedek Sağlayıcılar ──")},
 		)
 		fb := m.cfg.VisibleFallbackProviders()
 		for rankIdx, p := range fb {
@@ -53,9 +53,9 @@ func (m SettingsModel) buildRows() []settingsRow {
 
 		inspectedProv := config.AllProviders()[m.modelProvIdx]
 		rows = append(rows,
-			settingsRow{kind: itemHeader, label: i18n.T("── Provider Model Chain (Space: toggle · u/d: move · f: fetch · t: test) ──", "── Sağlayıcı Model Zinciri (Space: aç/kapa · u/d: taşı · f: getir · t: test) ──")},
+			settingsRow{kind: itemHeader, label: i18n.T("── Models (f: refresh) ──", "── Modeller (f: yenile) ──")},
 			settingsRow{kind: itemAction, id: "model_provider_picker", label: i18n.T("Model List Provider", "Düzenlenen Model Listesi"), value: "< " + inspectedProv + " >"},
-			settingsRow{kind: itemAction, id: "fetch_live_models", label: i18n.T("[Fetch Live Models from API]", "[Canlı Modelleri API'den Getir]"), value: "f"},
+			settingsRow{kind: itemAction, id: "fetch_live_models", label: i18n.T("[Refresh Models from API]", "[Modelleri API'den Yenile]"), value: "f"},
 		)
 		activeModels := m.cfg.EffectiveModels(inspectedProv)
 		for idx, mdl := range activeModels {
@@ -99,7 +99,7 @@ func (m SettingsModel) buildRows() []settingsRow {
 		rows = append(rows, settingsRow{
 			kind:  itemAction,
 			id:    "add_custom_model",
-			label: i18n.T("[+ Add Custom Model ID]", "[+ Özel Model Adı Yazarak Ekle]"),
+			label: i18n.T("[+ Add Custom Model]", "[+ Özel Model Ekle]"),
 			value: inspectedProv,
 		})
 
@@ -112,11 +112,11 @@ func (m SettingsModel) buildRows() []settingsRow {
 			ghVal += " [ENV]"
 		}
 		rows = append(rows,
-			settingsRow{kind: itemAction, id: "test_chain_btn", label: i18n.T("[Test GitHub & All Active API Keys]", "[GitHub & Tüm Aktif API Anahtarlarını Test Et]"), value: "Enter/T"},
-			settingsRow{kind: itemHeader, label: i18n.T("── GitHub Access (OAuth or manual token · t: test · x: clear) ──", "── GitHub Erişimi (OAuth veya manuel token · t: test · x: temizle) ──")},
-			settingsRow{kind: itemAction, id: "github_oauth", label: i18n.T("[Login with GitHub (OAuth)]", "[GitHub ile Giriş Yap (OAuth)]"), value: i18n.T("read:user (browser)", "read:user (tarayıcı)")},
+			settingsRow{kind: itemAction, id: "test_chain_btn", label: i18n.T("[Test Connections]", "[Bağlantıları Test Et]"), value: "Enter/T"},
+			settingsRow{kind: itemHeader, label: i18n.T("── GitHub Access ──", "── GitHub Erişimi ──")},
+			settingsRow{kind: itemAction, id: "github_oauth", label: i18n.T("[Login with GitHub]", "[GitHub ile Giriş Yap]"), value: i18n.T("read:user", "read:user")},
 			settingsRow{kind: itemAction, id: "github_token", label: "GitHub Token", value: ghVal},
-			settingsRow{kind: itemHeader, label: i18n.T("── Multi-Key LLM Pools (Enter: add · u/d: move · t: test · x: del) ──", "── Çoklu LLM Anahtarları (Enter: ekle · u/d: taşı · t: test · x: sil) ──")},
+			settingsRow{kind: itemHeader, label: i18n.T("── AI API Keys ──", "── AI Anahtarları ──")},
 		)
 		for _, p := range []string{"gemini", "groq", "openai", "anthropic"} {
 			allKeys := m.cfg.EffectiveAPIKeys(p)
@@ -144,12 +144,12 @@ func (m SettingsModel) buildRows() []settingsRow {
 						break
 					}
 				}
-				valBadge := "[config.toml · t: test]"
+				valBadge := "[t: test]"
 				if pr, ok := m.keyProbeStatuses[fmt.Sprintf("%s#%d", p, effIdx)]; ok {
 					if pr.OK {
-						valBadge = fmt.Sprintf("[config.toml · ✓ %dms]", pr.Latency.Milliseconds())
+						valBadge = fmt.Sprintf("[✓ %dms]", pr.Latency.Milliseconds())
 					} else {
-						valBadge = i18n.T("[config.toml · ✗ ERROR]", "[config.toml · ✗ HATA]")
+						valBadge = i18n.T("[✗ ERROR]", "[✗ HATA]")
 					}
 				}
 				rows = append(rows, settingsRow{
@@ -157,22 +157,22 @@ func (m SettingsModel) buildRows() []settingsRow {
 					id:       "stored_key",
 					provider: p,
 					keyIdx:   i,
-					label:    fmt.Sprintf("    Key #%d: %s", i+1, config.MaskSecret(sk)),
+					label:    fmt.Sprintf(i18n.T("    Key #%d: %s", "    Anahtar #%d: %s"), i+1, config.MaskSecret(sk)),
 					value:    valBadge,
 				})
 			}
 		}
 		rows = append(rows,
-			settingsRow{kind: itemHeader, label: i18n.T("── Custom API Endpoints (Enter: edit · t: test) ──", "── Özel API Uç Noktaları (Enter: düzenle · t: test) ──")},
+			settingsRow{kind: itemHeader, label: i18n.T("── Custom API Endpoints ──", "── Özel API Adresleri ──")},
 			settingsRow{kind: itemAction, id: "openai_base_url", label: "OpenAI / OpenRouter Base URL", value: m.cfg.LLM.OpenAIBaseURL},
 			settingsRow{kind: itemAction, id: "ollama_endpoint", label: i18n.T("Local Ollama Endpoint", "Lokal Ollama Endpoint"), value: m.cfg.EffectiveOllamaEndpoint()},
 		)
 
 	case settingsTabRadars:
 		rows = append(rows,
-			settingsRow{kind: itemAction, id: "new_radar", label: i18n.T("[+ Create New Custom Radar Profile]", "[+ Yeni Özel Radar Profili Oluştur]"), value: "n"},
-			settingsRow{kind: itemAction, id: "sync_presets", label: i18n.T("[Sync 6 Balanced Default Presets]", "[6 Dengeli Varsayılan Şablonu Senkronize Et]"), value: "P"},
-			settingsRow{kind: itemHeader, label: i18n.T("── Saved Radars (Space: toggle · Enter: edit · x: del) ──", "── Kayıtlı Radarlar (Space: aç/kapa · Enter: düzenle · x: sil) ──")},
+			settingsRow{kind: itemAction, id: "new_radar", label: i18n.T("[+ New Custom Radar]", "[+ Yeni Radar Ekle]"), value: "n"},
+			settingsRow{kind: itemAction, id: "sync_presets", label: i18n.T("[Sync Default Presets]", "[Varsayılan Şablonları Eşitle]"), value: "P"},
+			settingsRow{kind: itemHeader, label: i18n.T("── Saved Radars ──", "── Kayıtlı Radarlar ──")},
 		)
 		var names []string
 		for name := range m.cfg.Radars {
@@ -197,13 +197,13 @@ func (m SettingsModel) buildRows() []settingsRow {
 	case settingsTabDefaults:
 		rows = append(rows,
 			settingsRow{kind: itemHeader, label: i18n.T("── General & Language ──", "── Genel & Dil ──")},
-			settingsRow{kind: itemAction, id: "language", label: i18n.T("Language (UI & LLM)", "Dil (Arayüz & LLM)"), value: "< " + m.cfg.Language + " >"},
-			settingsRow{kind: itemHeader, label: i18n.T("── Global Quality Thresholds & 0-Token Go Filter ──", "── Global Kalite Barajları ve 0-Token Go Filtresi ──")},
-			settingsRow{kind: itemAction, id: "min_score", label: i18n.T("Minimum LLM Score (min_score)", "Minimum LLM Puan Barajı (min_score)"), value: fmt.Sprintf("< %d / 10 >", m.cfg.Defaults.MinScore)},
-			settingsRow{kind: itemAction, id: "min_readme", label: i18n.T("Minimum README Length", "Minimum README Uzunluğu"), value: fmt.Sprintf(i18n.T("< %d chars >", "< %d karakter >"), m.cfg.Defaults.MinReadmeChars)},
-			settingsRow{kind: itemAction, id: "max_readme", label: i18n.T("LLM Max README Trim", "LLM Maksimum README Kırpma"), value: fmt.Sprintf(i18n.T("< %d chars >", "< %d karakter >"), m.cfg.Defaults.ReadmeMaxChars)},
-			settingsRow{kind: itemAction, id: "req_license", label: i18n.T("Require Real License (excl. NOASSERTION)", "Gerçek Lisans Zorunluluğu (NOASSERTION hariç)"), value: boolCheck(m.cfg.Defaults.RequireLicense)},
-			settingsRow{kind: itemAction, id: "req_ci", label: i18n.T("Require CI Workflow or Release/Tag", "En Az 1 CI Workflow veya Release/Tag Şartı"), value: boolCheck(m.cfg.Defaults.RequireCIOrRelease)},
+			settingsRow{kind: itemAction, id: "language", label: i18n.T("Language (UI & AI)", "Dil (Arayüz & AI)"), value: "< " + m.cfg.Language + " >"},
+			settingsRow{kind: itemHeader, label: i18n.T("── Quality Thresholds ──", "── Kalite Barajları ──")},
+			settingsRow{kind: itemAction, id: "min_score", label: i18n.T("Min Score", "Minimum Puan Barajı"), value: fmt.Sprintf("< %d / 10 >", m.cfg.Defaults.MinScore)},
+			settingsRow{kind: itemAction, id: "min_readme", label: i18n.T("Min README Length", "Min README Uzunluğu"), value: fmt.Sprintf(i18n.T("< %d chars >", "< %d karakter >"), m.cfg.Defaults.MinReadmeChars)},
+			settingsRow{kind: itemAction, id: "max_readme", label: i18n.T("Max README Trim", "Maks README Kırpma"), value: fmt.Sprintf(i18n.T("< %d chars >", "< %d karakter >"), m.cfg.Defaults.ReadmeMaxChars)},
+			settingsRow{kind: itemAction, id: "req_license", label: i18n.T("Require Open License", "Açık Lisans Şartı"), value: boolCheck(m.cfg.Defaults.RequireLicense)},
+			settingsRow{kind: itemAction, id: "req_ci", label: i18n.T("Require CI or Release", "CI veya Release Şartı"), value: boolCheck(m.cfg.Defaults.RequireCIOrRelease)},
 		)
 	}
 	return rows
@@ -218,7 +218,7 @@ func (m SettingsModel) providerKeySummary(provider string) string {
 		if provider == "openai" && !strings.Contains(strings.ToLower(m.cfg.LLM.OpenAIBaseURL), "api.openai.com") && strings.TrimSpace(m.cfg.LLM.OpenAIBaseURL) != "" {
 			return i18n.T("custom URL (no key needed)", "özel URL (anahtarsız hazır)")
 		}
-		return i18n.T("(no key — skipped)", "(anahtar yok — atlanır)")
+		return i18n.T("(no key)", "(anahtar yok)")
 	}
 	return fmt.Sprintf(i18n.T("%d keys ready", "%d anahtar hazır"), n)
 }
@@ -281,14 +281,14 @@ func (m SettingsModel) View() string {
 		b.WriteString(tuiToastStyle.Render(m.toast) + "\n")
 	}
 
-	backHint := i18n.T("q/Esc: quit", "q/Esc: çık")
+	backHint := i18n.T("Esc:quit", "Esc:çık")
 	if m.embedded {
-		backHint = i18n.T("q/Esc: back to repos", "q/Esc: repolara dön")
+		backHint = i18n.T("Esc:back", "Esc:dön")
 	}
 	if m.tab == settingsTabRadars && m.editingRadar != "" {
-		backHint = i18n.T("Esc: back to radar list", "Esc: radar listesine dön")
+		backHint = i18n.T("Esc:radars", "Esc:listeye dön")
 	}
-	b.WriteString(tuiDim.Render(i18n.T("Tab/1-4: tab · ↑/↓: navigate · Space/Enter/←/→: change · u/d: reorder · L: lang · t/T: API test · ", "Tab/1-4: sekme · ↑/↓: gezin · Space/Enter/←/→: değiştir · u/d: öncelik taşı · L: dil · t/T: API test · ") + backHint))
+	b.WriteString(tuiDim.Render(i18n.T("Tab/1-4:tab · Space/Enter:edit · u/d:move · L:lang · t/T:test · ", "Tab/1-4:sekme · Space/Enter:değiş · u/d:sırala · L:dil · t/T:test · ") + backHint))
 	return b.String()
 }
 
@@ -382,7 +382,7 @@ func (m SettingsModel) renderPreviewPane(maxW, maxH int) string {
 		}
 		if targetRadar != "" {
 			if r, ok := m.cfg.Radars[targetRadar]; ok {
-				b.WriteString(tuiSectionHead.Render(i18n.T("Live Radar & GraphQL Query Preview", "Canlı Radar & GraphQL Sorgu Önizlemesi")) + "\n\n")
+				b.WriteString(tuiSectionHead.Render(i18n.T("Live Search Preview", "Canlı Arama Önizlemesi")) + "\n\n")
 				b.WriteString(tuiActiveItem.Render(targetRadar) + "\n")
 				b.WriteString(wrap.Render(r.Description) + "\n\n")
 				queries := github.BuildSearchQueries(r, time.Now().UTC())
@@ -391,7 +391,7 @@ func (m SettingsModel) renderPreviewPane(maxW, maxH int) string {
 					b.WriteString(wrap.Render(fmt.Sprintf("%d) %s", idx+1, q)) + "\n\n")
 				}
 				if len(r.ExcludeKeywords) > 0 {
-					b.WriteString(tuiBadgeOK.Render(i18n.T("0-Token Go Negative Filter:", "0-Token Go Negatif Filtre:")) + "\n")
+					b.WriteString(tuiBadgeOK.Render(i18n.T("Excluded Keywords:", "Hariç Tutulanlar:")) + "\n")
 					b.WriteString(wrap.Render(strings.Join(r.ExcludeKeywords, ", ")) + "\n")
 				}
 				return b.String()
@@ -413,7 +413,7 @@ func (m SettingsModel) renderPreviewPane(maxW, maxH int) string {
 	b.WriteString("\n")
 
 	if strings.EqualFold(m.cfg.LLM.Provider, "none") {
-		b.WriteString(tuiScore9.Render(i18n.T("LLM disabled (none) — Running strict 0-RPD Go filter only.", "LLM devre dışı (none) — Sadece 0-RPD katı Go filtresi çalışır.")) + "\n")
+		b.WriteString(tuiScore9.Render(i18n.T("AI off — Signals and velocity only.", "AI kapalı — Sadece sinyal ve hız aktif.")) + "\n")
 		return b.String()
 	}
 
@@ -455,9 +455,9 @@ func (m SettingsModel) renderPreviewPane(maxW, maxH int) string {
 
 	b.WriteString("\n")
 	if m.cfg.LLM.SaveUnscoredOnFailure {
-		b.WriteString(tuiBadgeOK.Render(i18n.T("✓ Last Resort: Zero Data Loss ([--] SQLite save enabled)", "✓ Son Halka: Sıfır Veri Kaybı ([--] SQLite kaydı aktif)")))
+		b.WriteString(tuiBadgeOK.Render(i18n.T("✓ Saves unscored repos if quotas run out", "✓ Kota biterse repolar puansız kaydedilir")))
 	} else {
-		b.WriteString(tuiDim.Render(i18n.T("· Last Resort: Unscored save disabled", "· Son Halka: Puansız kayıt kapalı")))
+		b.WriteString(tuiDim.Render(i18n.T("· Unscored save off", "· Puansız kayıt kapalı")))
 	}
 	return b.String()
 }

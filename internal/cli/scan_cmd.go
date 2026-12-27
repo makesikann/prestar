@@ -47,8 +47,8 @@ func newScanCmd() *cobra.Command {
 			}
 			if autoNoLLM {
 				fmt.Println(i18n.T(
-					"Signal & velocity mode active (no API key needed). Optionally run 'prestar config' to add AI summaries and scoring.",
-					"Sinyal ve ivme modu aktif (API anahtarı gerekmez). İsterseniz 'prestar config' ile AI özet ve puanlama ekleyebilirsiniz.",
+					"Signals mode active (no API key needed). Optionally run 'prestar config' to add AI summaries and scoring.",
+					"Sinyal modu aktif (API anahtarı gerekmez). İsterseniz 'prestar config' ile AI özet ve puanlama ekleyebilirsiniz.",
 				))
 			}
 
@@ -69,19 +69,19 @@ func newScanCmd() *cobra.Command {
 			for _, rr := range rep.Radars {
 				budgetNote := ""
 				if rr.SkippedByBudget > 0 {
-					budgetNote += fmt.Sprintf(i18n.T(" | RPD-Deferred: %d", " | RPD-Ertelenen: %d"), rr.SkippedByBudget)
+					budgetNote += fmt.Sprintf(i18n.T(" | Deferred: %d", " | Ertelenen: %d"), rr.SkippedByBudget)
 				}
 				if rr.SavedUnscored > 0 {
-					budgetNote += fmt.Sprintf(i18n.T(" | Saved-Unscored: %d", " | Puansız-Korunan: %d"), rr.SavedUnscored)
+					budgetNote += fmt.Sprintf(i18n.T(" | Unscored: %d", " | Puansız: %d"), rr.SavedUnscored)
 				}
-				fmt.Printf(i18n.T("\n[%s] Fetched: %d | Passed: %d | Updated: %d | Scored: %d | Qualified: %d | Noise: %d | Errors: %d%s (API Left: %d)", "\n[%s] Çekilen: %d | Geçen: %d | Güncellenen: %d | Puanlanan: %d | Nitelikli: %d | Çöp: %d | Hata: %d%s (API Kalan: %d)"),
+				fmt.Printf(i18n.T("\n[%s] Fetched: %d | Passed: %d | Updated: %d | Scored: %d | Qualified: %d | Filtered: %d | Errors: %d%s (API Left: %d)", "\n[%s] Çekilen: %d | Geçen: %d | Güncellenen: %d | Puanlanan: %d | Nitelikli: %d | Elendi: %d | Hata: %d%s (API Kalan: %d)"),
 					rr.RadarName, rr.Fetched, rr.Filter.Passed, rr.UpdatedKnown, rr.NewlyScored, rr.Qualified, rr.NoiseCount, rr.ScoreErrors, budgetNote, rr.RateLimit.Remaining)
 			}
 			fbInfo := ""
 			if rep.FallbackSummary != "" {
 				fbInfo = " [" + rep.FallbackSummary + "]"
 			}
-			fmt.Printf(i18n.T("\n\nScan completed in %s (LLM Requests / RPD: %d%s).\n", "\n\nTarama %s içinde tamamlandı (Harcanan LLM İsteği / RPD: %d%s).\n"), rep.Duration.Round(10000000), rep.LLMRequests, fbInfo)
+			fmt.Printf(i18n.T("\n\nScan completed in %s (AI requests: %d%s).\n", "\n\nTarama %s içinde tamamlandı (AI isteği: %d%s).\n"), rep.Duration.Round(10000000), rep.LLMRequests, fbInfo)
 			if rep.SavedUnscored > 0 {
 				fmt.Printf(i18n.T("Note: %d new candidates were saved unscored ([--]) to prevent data loss. You can run 'prestar rescore --unscored-only' later.\n", "Not: %d yeni aday veri kaybı olmaması adına puansız ([--]) kaydedildi. Sonra 'prestar rescore --unscored-only' çalıştırabilirsiniz.\n"), rep.SavedUnscored)
 			}
@@ -102,6 +102,6 @@ func newScanCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVar(&noLLM, "no-llm", false, i18n.T("Scan using only deterministic GitHub signals and star velocity", "Yalnızca deterministik GitHub sinyalleri ve yıldız ivmesiyle tara"))
+	cmd.Flags().BoolVar(&noLLM, "no-llm", false, i18n.T("Scan with GitHub signals and velocity only (no AI)", "AI olmadan, sadece GitHub sinyalleri ve yıldız hızıyla tara"))
 	return cmd
 }
