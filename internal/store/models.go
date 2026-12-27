@@ -7,6 +7,7 @@ import (
 
 const (
 	StatusNew        = "new"
+	StatusSeen       = "seen"
 	StatusBookmarked = "bookmarked"
 	StatusDismissed  = "dismissed"
 
@@ -103,6 +104,7 @@ type ListFilter struct {
 type Stats struct {
 	Total      int `json:"total"`
 	New        int `json:"new"`
+	Seen       int `json:"seen"`
 	Bookmarked int `json:"bookmarked"`
 	Dismissed  int `json:"dismissed"`
 	Noise      int `json:"noise"`

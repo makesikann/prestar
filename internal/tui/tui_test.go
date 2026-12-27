@@ -239,7 +239,7 @@ func TestSettingsModelPriorityReorderingAndProbe(t *testing.T) {
 		t.Fatalf("expected 'd' to move key back down without deleting, got %v", stored)
 	}
 
-	// 4) Simulate live API probe completion message and verify badge rendering in View()
+	// Simulate live API probe completion message and verify badge rendering in View()
 	target := sm.Config().BuildFallbackChain()[0]
 	next, _ = sm.Update(singleProbeDoneMsg{
 		llmResult: llm.ProbeResult{
@@ -253,5 +253,118 @@ func TestSettingsModelPriorityReorderingAndProbe(t *testing.T) {
 	sm = next.(SettingsModel)
 	if !strings.Contains(sm.View(), "245ms") {
 		t.Fatalf("expected probe latency badge 245ms in settings View()")
+	}
+}
+
+func TestExploreModelInboxSeenAndDismissedTab(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "prestar.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	now := time.Now().UTC()
+	for idx, name := range []string{"org/first", "org/second", "org/third"} {
+		if err := st.SaveNewRepo(context.Background(), &store.Repo{
+			FullName:       name,
+			GitHubID:       int64(idx + 1),
+			URL:            "https://github.com/" + name,
+			Language:       "Go",
+			RepoCreatedAt:  now.Add(-24 * time.Hour),
+			RepoPushedAt:   now,
+			RadarName:      "devtools-cli",
+			LLMScore:       9 - idx,
+			VelocityPerDay: float64(10 - idx),
+			Status:         store.StatusNew,
+			FirstSeenAt:    now,
+			LastSeenAt:     now,
+			ScoredAt:       &now,
+		}); err != nil {
+			t.Fatalf("SaveNewRepo(%s): %v", name, err)
+		}
+	}
+
+	m := NewExploreModel(config.DefaultConfig(), st)
+	openedURL := ""
+	m.openURL = func(u string) error {
+		openedURL = u
+		return nil
+	}
+
+	next, _ := m.Update(m.loadReposCmd()())
+	m = next.(ExploreModel)
+	if len(m.repos) != 3 {
+		t.Fatalf("expected 3 NEW repos, got %d", len(m.repos))
+	}
+
+	// 1) Pressing 'o' opens URL and automatically marks 'new' -> 'seen'
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'o'}})
+	m = next.(ExploreModel)
+	if openedURL != "https://github.com/org/first" {
+		t.Fatalf("expected openedURL org/first, got %q", openedURL)
+	}
+	if cmd != nil {
+		next, _ = m.Update(cmd())
+		m = next.(ExploreModel)
+	}
+	gotFirst, _ := st.GetRepo(context.Background(), "org/first")
+	if gotFirst.Status != store.StatusSeen || len(m.repos) != 2 {
+		t.Fatalf("expected org/first marked seen and 2 remaining in NEW, got status=%q len=%d", gotFirst.Status, len(m.repos))
+	}
+
+	// 2) Pressing 'x' dismisses org/second, and switching to tab '4' (DISMISSED) shows it; pressing 'x' there restores it to NEW
+	next, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
+	m = next.(ExploreModel)
+	if cmd != nil {
+		next, _ = m.Update(cmd())
+		m = next.(ExploreModel)
+	}
+	next, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'4'}})
+	m = next.(ExploreModel)
+	if cmd != nil {
+		next, _ = m.Update(cmd())
+		m = next.(ExploreModel)
+	}
+	if len(m.repos) != 1 || m.repos[0].FullName != "org/second" {
+		t.Fatalf("expected org/second in DISMISSED tab, got %+v", m.repos)
+	}
+	// Restore from DISMISSED with 'x'
+	next, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
+	m = next.(ExploreModel)
+	if cmd != nil {
+		next, _ = m.Update(cmd())
+		m = next.(ExploreModel)
+	}
+	gotSecond, _ := st.GetRepo(context.Background(), "org/second")
+	if gotSecond.Status != store.StatusNew {
+		t.Fatalf("expected org/second restored to new, got %q", gotSecond.Status)
+	}
+
+	// 3) Switch back to NEW ('1') and press 'A' to mark all remaining new repos as seen
+	next, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
+	m = next.(ExploreModel)
+	if cmd != nil {
+		next, _ = m.Update(cmd())
+		m = next.(ExploreModel)
+	}
+	next, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'A'}})
+	m = next.(ExploreModel)
+	if cmd != nil {
+		next, _ = m.Update(cmd())
+		m = next.(ExploreModel)
+	}
+	if len(m.repos) != 0 {
+		t.Fatalf("expected 0 repos left in NEW after 'A', got %d", len(m.repos))
+	}
+
+	// 4) Switch to ALL ('3') and verify all 3 seen repos appear there
+	next, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'3'}})
+	m = next.(ExploreModel)
+	if cmd != nil {
+		next, _ = m.Update(cmd())
+		m = next.(ExploreModel)
+	}
+	if len(m.repos) != 3 {
+		t.Fatalf("expected all 3 seen repos visible in ALL tab, got %d", len(m.repos))
 	}
 }

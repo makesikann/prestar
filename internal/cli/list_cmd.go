@@ -55,7 +55,7 @@ func newListCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&radarName, "radar", "", "Radar adına göre filtrele")
-	cmd.Flags().StringVar(&status, "status", "all", "Durum filtresi: new | bookmarked | dismissed | all")
+	cmd.Flags().StringVar(&status, "status", "all", "Durum filtresi: new | seen | bookmarked | dismissed | all")
 	cmd.Flags().IntVar(&minScore, "min-score", 0, "Minimum LLM puanı (varsayılan config'den okunur)")
 	cmd.Flags().StringVar(&sortBy, "sort", store.SortByBalanced, "Sıralama: balanced | rank | score | velocity | stars | recent")
 	cmd.Flags().IntVar(&limit, "limit", 25, "Maksimum sonuç sayısı")

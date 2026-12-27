@@ -71,12 +71,14 @@ prestar
 ## TUI Kısayolları (`prestar tui`)
 
 - `↑/k`, `↓/j`: Aday listesinde gezin
-- `Enter` / `o`: Seçili repoyu tarayıcıda aç
+- `Enter` / `o`: Seçili repoyu tarayıcıda aç (`NEW` ise otomatik `okundu/seen` işaretler)
+- `v`: Tekil repoyu `okundu (seen)` / `okunmadı (new)` arasında değiştir
+- `A` (`Shift+A`): Ekrandaki tüm okunmamış `NEW` adaylarını tek tuşla `okundu (seen)` yap
 - `b`: Favorilere ekle / çıkar (`bookmarked`)
-- `x` / `d`: Gizle (`dismissed`)
+- `x` / `d`: Gizle (`dismissed` — `DISMISSED` sekmesinde basılırsa `NEW`'e geri alır)
 - `/`: İsim, dil, özet veya etiket içinde anlık arama (`Esc` ile temizle)
 - `m`: Minimum puan barajını canlı değiştir (`7+` → `8+` → `9+` → `6+` → `1+`)
-- `Tab`: Sekme değiştir (`NEW` → `BOOKMARKED` → `ALL`)
+- `Tab` / `1-4`: Sekme değiştir (`NEW` → `BOOKMARKED` → `ALL` → `DISMISSED`)
 - `f`: Radar dikeyine göre filtrele
 - `s`: Sıralamayı değiştir (`balanced` → `rank` → `velocity` → `score` → `stars` → `recent`)
 - `r`: Arka planda yeni tarama başlat

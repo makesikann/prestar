@@ -408,10 +408,10 @@ func (s *Store) GetSnapshots(ctx context.Context, fullName string) ([]Snapshot, 
 	return out, nil
 }
 
-// UpdateStatus updates a repository's triage status (new, bookmarked, dismissed).
+// UpdateStatus updates a repository's triage status (new, seen, bookmarked, dismissed).
 func (s *Store) UpdateStatus(ctx context.Context, fullName, status string) error {
 	switch status {
-	case StatusNew, StatusBookmarked, StatusDismissed:
+	case StatusNew, StatusSeen, StatusBookmarked, StatusDismissed:
 	default:
 		return fmt.Errorf("invalid status %q", status)
 	}
@@ -425,6 +425,29 @@ func (s *Store) UpdateStatus(ctx context.Context, fullName, status string) error
 		return fmt.Errorf("repo %q not found", fullName)
 	}
 	return nil
+}
+
+// MarkAllNewAsSeen marks all non-noise 'new' repositories matching the optional radar/minScore filter as 'seen'.
+func (s *Store) MarkAllNewAsSeen(ctx context.Context, radarName string, minScore int) (int64, error) {
+	where := []string{"status = ?", "is_noise = 0"}
+	args := []any{StatusSeen, StatusNew}
+
+	if strings.TrimSpace(radarName) != "" {
+		where = append(where, "radar_name = ?")
+		args = append(args, strings.TrimSpace(radarName))
+	}
+	if minScore > 0 {
+		where = append(where, "(llm_score >= ? OR scored_at IS NULL)")
+		args = append(args, minScore)
+	}
+
+	q := `UPDATE repos SET status = ? WHERE ` + strings.Join(where, " AND ")
+	res, err := s.db.ExecContext(ctx, q, args...)
+	if err != nil {
+		return 0, fmt.Errorf("mark all new as seen: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
 }
 
 // ListRepos queries and sorts stored repositories according to ListFilter.
@@ -645,12 +668,13 @@ func (s *Store) GetStats(ctx context.Context) (Stats, error) {
 SELECT
     COUNT(*) AS total,
     COALESCE(SUM(CASE WHEN status = 'new' AND is_noise = 0 THEN 1 ELSE 0 END), 0),
+    COALESCE(SUM(CASE WHEN status = 'seen' AND is_noise = 0 THEN 1 ELSE 0 END), 0),
     COALESCE(SUM(CASE WHEN status = 'bookmarked' AND is_noise = 0 THEN 1 ELSE 0 END), 0),
     COALESCE(SUM(CASE WHEN status = 'dismissed' AND is_noise = 0 THEN 1 ELSE 0 END), 0),
     COALESCE(SUM(CASE WHEN is_noise = 1 THEN 1 ELSE 0 END), 0)
 FROM repos`
 	var st Stats
-	if err := s.db.QueryRowContext(ctx, q).Scan(&st.Total, &st.New, &st.Bookmarked, &st.Dismissed, &st.Noise); err != nil {
+	if err := s.db.QueryRowContext(ctx, q).Scan(&st.Total, &st.New, &st.Seen, &st.Bookmarked, &st.Dismissed, &st.Noise); err != nil {
 		return Stats{}, fmt.Errorf("get stats: %w", err)
 	}
 	return st, nil

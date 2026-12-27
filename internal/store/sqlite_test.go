@@ -248,3 +248,46 @@ func TestSortByBalancedInterleavesRadars(t *testing.T) {
 		t.Fatalf("expected [ai/one, sys/kernel, ...], got [%s, %s, %s, %s]", got[0].FullName, got[1].FullName, got[2].FullName, got[3].FullName)
 	}
 }
+
+func TestSeenStatusAndMarkAllNewAsSeen(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	items := []*Repo{
+		{FullName: "org/new-a", GitHubID: 1, URL: "https://github.com/org/new-a", RepoCreatedAt: now, RepoPushedAt: now, RadarName: "systems-infra", LLMScore: 8, Status: StatusNew, FirstSeenAt: now, LastSeenAt: now, ScoredAt: &now},
+		{FullName: "org/new-b", GitHubID: 2, URL: "https://github.com/org/new-b", RepoCreatedAt: now, RepoPushedAt: now, RadarName: "early-ai", LLMScore: 9, Status: StatusNew, FirstSeenAt: now, LastSeenAt: now, ScoredAt: &now},
+		{FullName: "org/bm", GitHubID: 3, URL: "https://github.com/org/bm", RepoCreatedAt: now, RepoPushedAt: now, RadarName: "systems-infra", LLMScore: 9, Status: StatusBookmarked, FirstSeenAt: now, LastSeenAt: now, ScoredAt: &now},
+		{FullName: "org/dis", GitHubID: 4, URL: "https://github.com/org/dis", RepoCreatedAt: now, RepoPushedAt: now, RadarName: "systems-infra", LLMScore: 8, Status: StatusDismissed, FirstSeenAt: now, LastSeenAt: now, ScoredAt: &now},
+	}
+	for _, r := range items {
+		if err := st.SaveNewRepo(ctx, r); err != nil {
+			t.Fatalf("SaveNewRepo: %v", err)
+		}
+	}
+
+	// Mark only systems-infra new repos as seen.
+	n, err := st.MarkAllNewAsSeen(ctx, "systems-infra", 7)
+	if err != nil || n != 1 {
+		t.Fatalf("expected 1 repo marked seen, got n=%d err=%v", n, err)
+	}
+
+	// NEW now has only org/new-b; ALL (excluding dismissed) has 3 (new-a, new-b, bm); DISMISSED has 1.
+	newRepos, _ := st.ListRepos(ctx, ListFilter{Status: StatusNew})
+	if len(newRepos) != 1 || newRepos[0].FullName != "org/new-b" {
+		t.Fatalf("expected only org/new-b in NEW, got %+v", newRepos)
+	}
+	allRepos, _ := st.ListRepos(ctx, ListFilter{Status: "all"})
+	if len(allRepos) != 3 {
+		t.Fatalf("expected 3 repos in ALL (new+seen+bookmarked), got %d", len(allRepos))
+	}
+	disRepos, _ := st.ListRepos(ctx, ListFilter{Status: StatusDismissed})
+	if len(disRepos) != 1 || disRepos[0].FullName != "org/dis" {
+		t.Fatalf("expected 1 dismissed repo, got %+v", disRepos)
+	}
+
+	stats, err := st.GetStats(ctx)
+	if err != nil || stats.New != 1 || stats.Seen != 1 || stats.Bookmarked != 1 || stats.Dismissed != 1 {
+		t.Fatalf("unexpected stats after MarkAllNewAsSeen: %+v, err=%v", stats, err)
+	}
+}
