@@ -357,6 +357,10 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = 0
 			return m, m.loadReposCmd()
 		case "m":
+			if m.isNoLLMMode() && !m.hasScoredRepos() {
+				m.toast = "No-LLM modunda puan barajı devre dışı (sinyal+ivme aktif)"
+				return m, nil
+			}
 			nextMin := minScores[0]
 			for i, v := range minScores {
 				if v == m.minScore {
@@ -705,9 +709,22 @@ func (m ExploreModel) renderRightPane(maxW int) string {
 		b.WriteString(tuiDim.Render("Topics: "+strings.Join(r.Topics, ", ")) + "\n")
 	}
 	if r.ScoredAt == nil {
-		b.WriteString("\n" + tuiDim.Render("İpucu: LLM anahtarı ekleyince 'u' ile bu adayı puanlayabilirsiniz."))
+		if m.isNoLLMMode() {
+			b.WriteString("\n" + tuiDim.Render("İpucu: LLM anahtarı ekleyince 'u' ile bu adayı puanlayabilirsiniz."))
+		} else {
+			b.WriteString("\n" + tuiDim.Render("İpucu: Bu adayı puanlamak için 'u' kullanabilirsiniz."))
+		}
 	}
 	return b.String()
+}
+
+func (m ExploreModel) hasScoredRepos() bool {
+	for _, r := range m.allRepos {
+		if r.ScoredAt != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (m ExploreModel) isNoLLMMode() bool {
@@ -721,9 +738,6 @@ func previewReadmeLines(raw string, maxLines, maxRunes int) string {
 	var kept []string
 	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" && len(kept) == 0 {
-			continue
-		}
 		if trimmed == "" {
 			continue
 		}

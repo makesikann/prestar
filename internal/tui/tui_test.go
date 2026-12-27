@@ -413,6 +413,24 @@ func TestExploreModelNoLLMModeViewAndRightPane(t *testing.T) {
 			t.Fatalf("expected %q in no-llm View(), got:\n%s", want, view)
 		}
 	}
+
+	// Pressing 'm' in no-llm mode shows informational toast without changing minScore.
+	origMin := m.minScore
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
+	m = next.(ExploreModel)
+	if !strings.Contains(m.toast, "No-LLM modunda") || m.minScore != origMin {
+		t.Fatalf("expected no-llm m-key toast and unchanged minScore=%d, got toast=%q minScore=%d", origMin, m.toast, m.minScore)
+	}
+
+	// When an LLM key IS configured, unscored repo hint should not ask to add an API key.
+	cfgWithLLM := config.DefaultConfig()
+	cfgWithLLM.LLM.Provider = "gemini"
+	_, _ = cfgWithLLM.AddAPIKey("gemini", "test-key-123456")
+	m.cfg = cfgWithLLM
+	viewWithLLM := m.View()
+	if !strings.Contains(viewWithLLM, "Bu adayı puanlamak için 'u' kullanabilirsiniz.") {
+		t.Fatalf("expected contextual 'u' hint when LLM is configured, got:\n%s", viewWithLLM)
+	}
 }
 
 func TestInitWizardDefaultsToNoneWithoutKeys(t *testing.T) {
