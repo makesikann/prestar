@@ -214,6 +214,52 @@ func TestBuildFallbackChainQualityFirstMatrix(t *testing.T) {
 	}
 }
 
+func TestSetPrimaryProviderModelReorderAndCustomOpenAIEndpoint(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.LLM.FallbackProviders = []string{"groq", "openai"}
+
+	// Switching primary provider to openai rotates gemini into fallback_providers and drops openai from fallbacks.
+	if err := cfg.SetValue("provider", "openai"); err != nil {
+		t.Fatalf("SetValue provider: %v", err)
+	}
+	if cfg.LLM.Provider != "openai" {
+		t.Fatalf("expected provider openai, got %q", cfg.LLM.Provider)
+	}
+	vis := cfg.VisibleFallbackProviders()
+	if len(vis) != 2 || vis[0] != "gemini" || vis[1] != "groq" {
+		t.Fatalf("expected visible fallbacks [gemini groq], got %v", vis)
+	}
+
+	// Even if config.toml manually had primary duplicated in fallback_providers, VisibleFallbackProviders excludes it.
+	cfg.LLM.FallbackProviders = []string{"openai", "gemini"}
+	vis = cfg.VisibleFallbackProviders()
+	if len(vis) != 1 || vis[0] != "gemini" {
+		t.Fatalf("expected [gemini], got %v", vis)
+	}
+
+	// Reordering models is respected even if LLM.Model previously pointed to the old #1.
+	cfg.LLM.Provider = "gemini"
+	cfg.LLM.Model = "gemini-3.5-flash-lite"
+	cfg.LLM.GeminiModels = []string{"gemini-3.1-flash-lite", "gemini-3.5-flash-lite"}
+	effModels := cfg.EffectiveModels("gemini")
+	if len(effModels) < 2 || effModels[0] != "gemini-3.1-flash-lite" || effModels[1] != "gemini-3.5-flash-lite" {
+		t.Fatalf("EffectiveModels overrode user reorder: %v", effModels)
+	}
+
+	// Custom keyless OpenAI-compatible local gateway is included in BuildFallbackChain.
+	customCfg := DefaultConfig()
+	customCfg.LLM.Provider = "openai"
+	customCfg.LLM.FallbackProviders = []string{}
+	customCfg.LLM.OpenAIBaseURL = "http://localhost:8787/v1"
+	customCfg.LLM.OpenAIModels = []string{"gemini1/models/gemini-3.5-flash-lite"}
+	customCfg.LLM.Model = "gemini1/models/gemini-3.5-flash-lite"
+
+	chain := customCfg.BuildFallbackChain()
+	if len(chain) != 1 || chain[0].Provider != "openai" || chain[0].KeySource != "custom-url" {
+		t.Fatalf("expected 1 custom-url openai target, got %+v", chain)
+	}
+}
+
 func contains(s, sub string) bool {
 	return len(s) >= len(sub) && (s == sub || len(sub) == 0 || indexString(s, sub) >= 0)
 }

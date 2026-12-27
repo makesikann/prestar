@@ -1,17 +1,20 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/makesikann/prestar/internal/config"
 	"github.com/makesikann/prestar/internal/github"
+	"github.com/makesikann/prestar/internal/llm"
 )
 
 const (
@@ -65,6 +68,20 @@ const (
 	promptRadarPrompt
 )
 
+type singleProbeDoneMsg struct {
+	isGitHub  bool
+	ghSummary string
+	ghOK      bool
+	llmResult llm.ProbeResult
+}
+
+type chainProbeDoneMsg struct {
+	ghChecked bool
+	ghSummary string
+	ghOK      bool
+	results   []llm.ProbeResult
+}
+
 // SettingsModel is a full 4-tab Bubble Tea configuration studio for config.toml.
 type SettingsModel struct {
 	cfg            *config.Config
@@ -73,12 +90,19 @@ type SettingsModel struct {
 	Done           bool
 	tab            int
 	cursor         int
-	modelProvIdx   int // which provider's model chain is currently inspected in Tab 0
+	modelProvIdx   int
 	editingRadar   string
 	radarFieldIdx  int
 	promptMode     promptTarget
 	promptProvider string
 	input          textinput.Model
+	spinner        spinner.Model
+	testing          bool
+	testingLabel     string
+	probeStatuses    map[string]llm.ProbeResult
+	keyProbeStatuses map[string]llm.ProbeResult
+	ghProbeSummary   string
+	ghProbeOK      *bool
 	width          int
 	height         int
 	toast          string
@@ -94,6 +118,9 @@ func NewSettingsModel(configPath string, cfg *config.Config, embedded bool) Sett
 	ti.CharLimit = 512
 	ti.Width = 48
 
+	sp := spinner.New()
+	sp.Spinner = spinner.Dot
+
 	provIdx := 0
 	for i, p := range config.AllProviders() {
 		if strings.EqualFold(p, cfg.LLM.Provider) {
@@ -102,15 +129,20 @@ func NewSettingsModel(configPath string, cfg *config.Config, embedded bool) Sett
 		}
 	}
 
-	return SettingsModel{
-		cfg:          cfg,
-		configPath:   configPath,
-		embedded:     embedded,
-		modelProvIdx: provIdx,
-		input:        ti,
-		width:        120,
-		height:       34,
+	m := SettingsModel{
+		cfg:           cfg,
+		configPath:    configPath,
+		embedded:      embedded,
+		modelProvIdx:  provIdx,
+		input:         ti,
+		spinner:          sp,
+		probeStatuses:    make(map[string]llm.ProbeResult),
+		keyProbeStatuses: make(map[string]llm.ProbeResult),
+		width:            120,
+		height:        34,
 	}
+	m.clampCursor(m.buildRows())
+	return m
 }
 
 // Config returns the live configuration managed by SettingsModel.
@@ -135,6 +167,25 @@ func (m *SettingsModel) saveNow(note string) {
 	}
 }
 
+func (m *SettingsModel) focusRowMatch(match func(settingsRow) bool) {
+	rows := m.buildRows()
+	for i, r := range rows {
+		if r.kind == itemAction && match(r) {
+			m.cursor = i
+			return
+		}
+	}
+	m.clampCursor(rows)
+}
+
+func isMoveUpKey(key string) bool {
+	return key == "K" || key == "u" || key == "[" || key == "shift+up" || key == "ctrl+up" || key == "alt+up" || key == "pgup"
+}
+
+func isMoveDownKey(key string) bool {
+	return key == "J" || key == "d" || key == "]" || key == "shift+down" || key == "ctrl+down" || key == "alt+down" || key == "pgdn"
+}
+
 func (m *SettingsModel) openInput(mode promptTarget, provider, placeholder, initial string, secret bool) tea.Cmd {
 	m.promptMode = mode
 	m.promptProvider = provider
@@ -155,6 +206,67 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+	case spinner.TickMsg:
+		if m.testing {
+			var cmd tea.Cmd
+			m.spinner, cmd = m.spinner.Update(msg)
+			return m, cmd
+		}
+	case singleProbeDoneMsg:
+		m.testing = false
+		m.testingLabel = ""
+		if msg.isGitHub {
+			ok := msg.ghOK
+			m.ghProbeOK = &ok
+			m.ghProbeSummary = msg.ghSummary
+			if ok {
+				m.toast = "✓ GitHub API testi başarılı: " + msg.ghSummary
+			} else {
+				m.errMsg = "GitHub API testi başarısız: " + msg.ghSummary
+			}
+			return m, nil
+		}
+		pr := msg.llmResult
+		m.probeStatuses[pr.Target.Label()] = pr
+		m.keyProbeStatuses[fmt.Sprintf("%s#%d", pr.Target.Provider, pr.Target.KeyIndex)] = pr
+		if pr.OK {
+			m.toast = fmt.Sprintf("✓ %s çalışıyor (%dms · JSON puan:%d/%s)", pr.Target.Label(), pr.Latency.Milliseconds(), pr.Score, pr.Category)
+		} else {
+			m.errMsg = fmt.Sprintf("✗ %s başarısız (%dms): %s", pr.Target.Label(), pr.Latency.Milliseconds(), pr.Error)
+		}
+		return m, nil
+	case chainProbeDoneMsg:
+		m.testing = false
+		m.testingLabel = ""
+		if msg.ghChecked {
+			ok := msg.ghOK
+			m.ghProbeOK = &ok
+			m.ghProbeSummary = msg.ghSummary
+		}
+		okCount := 0
+		for _, pr := range msg.results {
+			m.probeStatuses[pr.Target.Label()] = pr
+			if _, exists := m.keyProbeStatuses[fmt.Sprintf("%s#%d", pr.Target.Provider, pr.Target.KeyIndex)]; !exists || pr.OK {
+				m.keyProbeStatuses[fmt.Sprintf("%s#%d", pr.Target.Provider, pr.Target.KeyIndex)] = pr
+			}
+			if pr.OK {
+				okCount++
+			}
+		}
+		if len(msg.results) == 0 && msg.ghChecked {
+			if msg.ghOK {
+				m.toast = "✓ GitHub çalışıyor: " + msg.ghSummary
+			} else {
+				m.errMsg = "✗ GitHub hatası: " + msg.ghSummary
+			}
+			return m, nil
+		}
+		if okCount == len(msg.results) && (!msg.ghChecked || msg.ghOK) {
+			m.toast = fmt.Sprintf("✓ Tüm zincir testi başarılı: %d/%d LLM hedefi hazır", okCount, len(msg.results))
+		} else {
+			m.toast = fmt.Sprintf("Zincir testi tamamlandı: %d/%d LLM hedefi başarılı (sağ panelde detaylar)", okCount, len(msg.results))
+		}
+		return m, nil
 	case tea.KeyMsg:
 		if m.promptMode != promptNone {
 			return m.handlePromptKey(msg)
@@ -202,6 +314,13 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "down", "j":
 			m.moveCursor(rows, 1)
 			return m, nil
+		case "T":
+			return m.startFullChainProbe()
+		case "t":
+			if len(rows) > 0 && m.cursor < len(rows) {
+				return m.startContextualProbe(rows[m.cursor])
+			}
+			return m.startFullChainProbe()
 		case "+":
 			if m.tab == settingsTabLLM {
 				prov := config.AllProviders()[m.modelProvIdx]
@@ -230,6 +349,179 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m SettingsModel) startFullChainProbe() (tea.Model, tea.Cmd) {
+	if m.testing {
+		return m, nil
+	}
+	chain := m.cfg.BuildFallbackChain()
+	ghTok := m.cfg.EffectiveGitHubToken()
+	m.testing = true
+	m.testingLabel = fmt.Sprintf("GitHub + %d LLM adımı test ediliyor...", len(chain))
+
+	cmd := func() tea.Msg {
+		ctx := context.Background()
+		var ghOK bool
+		var ghSummary string
+		ghChecked := false
+		if ghTok != "" {
+			ghChecked = true
+			login, rem, lat, err := github.NewClient(ghTok).Ping(ctx)
+			if err == nil {
+				ghOK = true
+				ghSummary = fmt.Sprintf("@%s (%d kalan · %dms)", login, rem, lat.Milliseconds())
+			} else {
+				ghSummary = err.Error()
+			}
+		}
+		results := make([]llm.ProbeResult, 0, len(chain))
+		for _, t := range chain {
+			results = append(results, llm.ProbeTarget(ctx, t))
+		}
+		return chainProbeDoneMsg{
+			ghChecked: ghChecked,
+			ghSummary: ghSummary,
+			ghOK:      ghOK,
+			results:   results,
+		}
+	}
+	return m, tea.Batch(m.spinner.Tick, cmd)
+}
+
+func (m SettingsModel) startContextualProbe(row settingsRow) (tea.Model, tea.Cmd) {
+	if m.testing {
+		return m, nil
+	}
+
+	if row.id == "github_token" {
+		ghTok := m.cfg.EffectiveGitHubToken()
+		if ghTok == "" {
+			m.errMsg = "Test edilecek GitHub token bulunamadı"
+			return m, nil
+		}
+		m.testing = true
+		m.testingLabel = "GitHub GraphQL token test ediliyor..."
+		cmd := func() tea.Msg {
+			login, rem, lat, err := github.NewClient(ghTok).Ping(context.Background())
+			if err != nil {
+				return singleProbeDoneMsg{isGitHub: true, ghOK: false, ghSummary: err.Error()}
+			}
+			return singleProbeDoneMsg{
+				isGitHub:  true,
+				ghOK:      true,
+				ghSummary: fmt.Sprintf("@%s (%d kalan · %dms)", login, rem, lat.Milliseconds()),
+			}
+		}
+		return m, tea.Batch(m.spinner.Tick, cmd)
+	}
+
+	target, ok := m.resolveProbeTargetForRow(row)
+	if !ok {
+		m.errMsg = "Seçili öğe için test edilecek aktif API anahtarı veya uç nokta bulunamadı"
+		return m, nil
+	}
+
+	m.testing = true
+	m.testingLabel = target.Label() + " test ediliyor..."
+	cmd := func() tea.Msg {
+		pr := llm.ProbeTarget(context.Background(), target)
+		return singleProbeDoneMsg{llmResult: pr}
+	}
+	return m, tea.Batch(m.spinner.Tick, cmd)
+}
+
+func (m SettingsModel) resolveProbeTargetForRow(row settingsRow) (config.FallbackTarget, bool) {
+	buildFor := func(prov, mdl, specificKey string, keyIdx int) (config.FallbackTarget, bool) {
+		p := strings.ToLower(strings.TrimSpace(prov))
+		if p == "" || p == "none" {
+			return config.FallbackTarget{}, false
+		}
+		if mdl == "" {
+			models := m.cfg.EffectiveModels(p)
+			if len(models) == 0 {
+				return config.FallbackTarget{}, false
+			}
+			mdl = models[0]
+		}
+		if p == "ollama" {
+			return config.FallbackTarget{
+				Provider:  "ollama",
+				Model:     mdl,
+				KeySource: "local",
+				KeyIndex:  1,
+				BaseURL:   strings.TrimRight(m.cfg.EffectiveOllamaEndpoint(), "/"),
+			}, true
+		}
+
+		apiKey := specificKey
+		kIdx := keyIdx
+		if apiKey == "" {
+			keys := m.cfg.EffectiveAPIKeys(p)
+			if len(keys) > 0 {
+				apiKey = keys[0].Key
+				kIdx = 1
+			} else if p == "openai" && !strings.Contains(strings.ToLower(m.cfg.LLM.OpenAIBaseURL), "api.openai.com") && strings.TrimSpace(m.cfg.LLM.OpenAIBaseURL) != "" {
+				kIdx = 1
+			} else {
+				return config.FallbackTarget{}, false
+			}
+		}
+
+		baseURL := ""
+		switch p {
+		case "gemini":
+			baseURL = "https://generativelanguage.googleapis.com/v1beta"
+		case "groq":
+			baseURL = "https://api.groq.com/openai/v1"
+		case "openai":
+			baseURL = strings.TrimRight(strings.TrimSpace(m.cfg.LLM.OpenAIBaseURL), "/")
+			if baseURL == "" {
+				baseURL = "https://api.openai.com/v1"
+			}
+		case "anthropic":
+			baseURL = "https://api.anthropic.com/v1"
+		}
+		return config.FallbackTarget{
+			Provider: p,
+			Model:    mdl,
+			APIKey:   apiKey,
+			KeyIndex: maxInt(1, kIdx),
+			BaseURL:  baseURL,
+		}, true
+	}
+
+	switch row.id {
+	case "model_item":
+		return buildFor(row.provider, row.model, "", 1)
+	case "stored_key":
+		stored := m.cfg.ConfigStoredKeys(row.provider)
+		if row.keyIdx >= 0 && row.keyIdx < len(stored) {
+			rawKey := stored[row.keyIdx]
+			effIdx := row.keyIdx + 1
+			for i, ke := range m.cfg.EffectiveAPIKeys(row.provider) {
+				if ke.Key == rawKey {
+					effIdx = i + 1
+					break
+				}
+			}
+			return buildFor(row.provider, "", rawKey, effIdx)
+		}
+	case "add_key", "fb_provider":
+		return buildFor(row.provider, "", "", 1)
+	case "openai_base_url":
+		return buildFor("openai", "", "", 1)
+	case "ollama_endpoint":
+		return buildFor("ollama", "", "", 1)
+	case "model_provider_picker", "add_custom_model":
+		return buildFor(config.AllProviders()[m.modelProvIdx], "", "", 1)
+	}
+
+	chain := m.cfg.BuildFallbackChain()
+	if len(chain) > 0 {
+		return chain[0], true
+	}
+	return buildFor(m.cfg.LLM.Provider, m.cfg.LLM.Model, "", 1)
+}
+
 func (m SettingsModel) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "ctrl+c", "esc":
@@ -251,17 +543,20 @@ func (m SettingsModel) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				cur := m.cfg.EffectiveModels(prov)
 				_ = m.cfg.SetProviderModels(prov, append(cur, val))
 				m.saveNow(fmt.Sprintf("%s model zincirine eklendi: %s", prov, val))
+				m.focusRowMatch(func(r settingsRow) bool {
+					return r.id == "model_item" && r.provider == prov && strings.EqualFold(r.model, val)
+				})
 			}
 		case promptSetGitHubToken:
 			m.cfg.GitHubToken = val
-			m.saveNow("GitHub token güncellendi")
+			m.saveNow("GitHub token güncellendi ('t' ile test edebilirsiniz)")
 		case promptAddProviderKey:
 			if val != "" {
 				added, err := m.cfg.AddAPIKey(prov, val)
 				if err != nil {
 					m.errMsg = err.Error()
 				} else if added {
-					m.saveNow(fmt.Sprintf("%s anahtar havuzuna yeni key eklendi", prov))
+					m.saveNow(fmt.Sprintf("%s anahtar havuzuna yeni key eklendi ('t' ile test edin)", prov))
 				} else {
 					m.toast = "Bu anahtar zaten havuzda kayıtlı"
 				}
@@ -269,12 +564,12 @@ func (m SettingsModel) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case promptSetOpenAIBaseURL:
 			if val != "" {
 				m.cfg.LLM.OpenAIBaseURL = val
-				m.saveNow("OpenAI Base URL güncellendi")
+				m.saveNow("OpenAI Base URL güncellendi ('t' ile test edin)")
 			}
 		case promptSetOllamaEndpoint:
 			if val != "" {
 				m.cfg.LLM.OllamaEndpoint = val
-				m.saveNow("Ollama Endpoint güncellendi")
+				m.saveNow("Ollama Endpoint güncellendi ('t' ile test edin)")
 			}
 		case promptNewRadarName:
 			name := strings.ToLower(strings.ReplaceAll(val, " ", "-"))
@@ -332,6 +627,12 @@ func (m SettingsModel) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m SettingsModel) handleRowAction(row settingsRow, key string) (tea.Model, tea.Cmd) {
+	if row.id == "test_chain_btn" {
+		if key == "enter" || key == " " {
+			return m.startFullChainProbe()
+		}
+		return m, nil
+	}
 	switch m.tab {
 	case settingsTabLLM:
 		return m.handleLLMTabRow(row, key)
@@ -363,12 +664,8 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 				}
 			}
 			nextP := provsWithNone[(curIdx+delta+len(provsWithNone))%len(provsWithNone)]
-			m.cfg.LLM.Provider = nextP
+			m.cfg.SetPrimaryProvider(nextP)
 			if nextP != "none" {
-				models := m.cfg.EffectiveModels(nextP)
-				if len(models) > 0 {
-					m.cfg.LLM.Model = models[0]
-				}
 				for i, p := range config.AllProviders() {
 					if p == nextP {
 						m.modelProvIdx = i
@@ -433,30 +730,39 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 			m.saveNow(fmt.Sprintf("Sıfır kayıp puansız kayıt: %v", m.cfg.LLM.SaveUnscoredOnFailure))
 		}
 	case "fb_provider":
-		fb := m.currentFallbackSlice()
+		fb := m.cfg.VisibleFallbackProviders()
 		idx := indexOfStr(fb, row.provider)
-		switch key {
-		case " ", "enter":
+		switch {
+		case key == " " || key == "enter":
 			if idx >= 0 {
 				fb = append(fb[:idx], fb[idx+1:]...)
 			} else {
 				fb = append(fb, row.provider)
 			}
 			m.cfg.LLM.FallbackProviders = fb
+			m.focusRowMatch(func(r settingsRow) bool { return r.id == "fb_provider" && r.provider == row.provider })
 			m.saveNow("Yedek sağlayıcı listesi güncellendi")
-		case "K", "shift+up":
-			if idx > 0 {
+		case isMoveUpKey(key):
+			if idx < 0 {
+				m.toast = "Önce Space ile yedek sağlayıcıyı aktif edin, sonra u/d veya K/J ile taşıyın"
+			} else if idx == 0 {
+				m.toast = row.provider + " zaten 1. yedek sırada"
+			} else {
 				fb[idx], fb[idx-1] = fb[idx-1], fb[idx]
 				m.cfg.LLM.FallbackProviders = fb
-				m.cursor--
-				m.saveNow(row.provider + " yukarı taşındı")
+				m.focusRowMatch(func(r settingsRow) bool { return r.id == "fb_provider" && r.provider == row.provider })
+				m.saveNow(fmt.Sprintf("%s -> %d. yedek sıraya yükseldi", row.provider, idx))
 			}
-		case "J", "shift+down":
-			if idx >= 0 && idx < len(fb)-1 {
+		case isMoveDownKey(key):
+			if idx < 0 {
+				m.toast = "Önce Space ile yedek sağlayıcıyı aktif edin, sonra u/d veya K/J ile taşıyın"
+			} else if idx >= len(fb)-1 {
+				m.toast = row.provider + " zaten son yedek sırada"
+			} else {
 				fb[idx], fb[idx+1] = fb[idx+1], fb[idx]
 				m.cfg.LLM.FallbackProviders = fb
-				m.cursor++
-				m.saveNow(row.provider + " aşağı taşındı")
+				m.focusRowMatch(func(r settingsRow) bool { return r.id == "fb_provider" && r.provider == row.provider })
+				m.saveNow(fmt.Sprintf("%s -> %d. yedek sıraya indi", row.provider, idx+2))
 			}
 		}
 	case "model_provider_picker":
@@ -470,8 +776,8 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 		prov := row.provider
 		active := m.cfg.EffectiveModels(prov)
 		idx := indexOfStr(active, row.model)
-		switch key {
-		case " ", "enter":
+		switch {
+		case key == " " || key == "enter":
 			if idx >= 0 {
 				if len(active) <= 1 {
 					m.errMsg = "En az 1 aktif model kalmalıdır"
@@ -482,20 +788,44 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 				active = append(active, row.model)
 			}
 			_ = m.cfg.SetProviderModels(prov, active)
+			m.focusRowMatch(func(r settingsRow) bool {
+				return r.id == "model_item" && r.provider == prov && strings.EqualFold(r.model, row.model)
+			})
 			m.saveNow(fmt.Sprintf("%s model zinciri güncellendi", prov))
-		case "K", "shift+up":
-			if idx > 0 {
+		case (key == "x" || key == "delete" || key == "backspace") && idx >= 0:
+			if len(active) <= 1 {
+				m.errMsg = "En az 1 aktif model kalmalıdır"
+				return m, nil
+			}
+			active = append(active[:idx], active[idx+1:]...)
+			_ = m.cfg.SetProviderModels(prov, active)
+			m.clampCursor(m.buildRows())
+			m.saveNow(fmt.Sprintf("%s model zincirinden çıkarıldı: %s", prov, row.model))
+		case isMoveUpKey(key):
+			if idx < 0 {
+				m.toast = "Önce Space ile modeli zincire ekleyin, sonra u/d veya K/J ile taşıyın"
+			} else if idx == 0 {
+				m.toast = row.model + " zaten 1. sırada"
+			} else {
 				active[idx], active[idx-1] = active[idx-1], active[idx]
 				_ = m.cfg.SetProviderModels(prov, active)
-				m.cursor--
-				m.saveNow(row.model + " önceliği yükseltildi")
+				m.focusRowMatch(func(r settingsRow) bool {
+					return r.id == "model_item" && r.provider == prov && strings.EqualFold(r.model, row.model)
+				})
+				m.saveNow(fmt.Sprintf("%s -> %d. sıraya yükseldi", row.model, idx))
 			}
-		case "J", "shift+down":
-			if idx >= 0 && idx < len(active)-1 {
+		case isMoveDownKey(key):
+			if idx < 0 {
+				m.toast = "Önce Space ile modeli zincire ekleyin, sonra u/d veya K/J ile taşıyın"
+			} else if idx >= len(active)-1 {
+				m.toast = row.model + " zaten son sırada"
+			} else {
 				active[idx], active[idx+1] = active[idx+1], active[idx]
 				_ = m.cfg.SetProviderModels(prov, active)
-				m.cursor++
-				m.saveNow(row.model + " önceliği düşürüldü")
+				m.focusRowMatch(func(r settingsRow) bool {
+					return r.id == "model_item" && r.provider == prov && strings.EqualFold(r.model, row.model)
+				})
+				m.saveNow(fmt.Sprintf("%s -> %d. sıraya indi", row.model, idx+2))
 			}
 		}
 	case "add_custom_model":
@@ -503,6 +833,10 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 			prov := config.AllProviders()[m.modelProvIdx]
 			cmd := m.openInput(promptAddCustomModel, prov, prov+" için özel model ID girin...", "", false)
 			return m, cmd
+		}
+	default:
+		if isMoveUpKey(key) || isMoveDownKey(key) {
+			m.toast = "Öncelik taşımak için Yedek Sağlayıcı veya Model satırının üzerine gelin"
 		}
 	}
 	return m, nil
@@ -514,7 +848,7 @@ func (m SettingsModel) handleKeysTabRow(row settingsRow, key string) (tea.Model,
 		if key == "enter" || key == "a" || key == " " {
 			cmd := m.openInput(promptSetGitHubToken, "", "ghp_... veya github_pat_...", "", true)
 			return m, cmd
-		} else if key == "x" || key == "d" || key == "delete" {
+		} else if key == "x" || key == "delete" || key == "backspace" {
 			m.cfg.GitHubToken = ""
 			m.saveNow("Config'deki GitHub token temizlendi")
 		}
@@ -524,22 +858,38 @@ func (m SettingsModel) handleKeysTabRow(row settingsRow, key string) (tea.Model,
 			return m, cmd
 		}
 	case "stored_key":
-		switch key {
-		case "x", "d", "delete":
+		stored := m.cfg.ConfigStoredKeys(row.provider)
+		switch {
+		case key == "x" || key == "delete" || key == "backspace":
 			if err := m.cfg.RemoveAPIKeyAt(row.provider, row.keyIdx); err != nil {
 				m.errMsg = err.Error()
 			} else {
+				m.clampCursor(m.buildRows())
 				m.saveNow(fmt.Sprintf("%s Key #%d silindi", row.provider, row.keyIdx+1))
 			}
-		case "K", "shift+up":
-			if m.cfg.MoveAPIKey(row.provider, row.keyIdx, -1) {
-				m.cursor--
-				m.saveNow("Anahtar rotasyon sırası güncellendi")
+		case isMoveUpKey(key):
+			if len(stored) <= 1 {
+				m.toast = "Sıralamak için bu sağlayıcıda en az 2 kayıtlı anahtar olmalı"
+			} else if row.keyIdx == 0 {
+				m.toast = "Bu anahtar zaten 1. sırada"
+			} else if m.cfg.MoveAPIKey(row.provider, row.keyIdx, -1) {
+				newIdx := row.keyIdx - 1
+				m.focusRowMatch(func(r settingsRow) bool {
+					return r.id == "stored_key" && r.provider == row.provider && r.keyIdx == newIdx
+				})
+				m.saveNow(fmt.Sprintf("%s anahtarı #%d. sıraya yükseldi", row.provider, newIdx+1))
 			}
-		case "J", "shift+down":
-			if m.cfg.MoveAPIKey(row.provider, row.keyIdx, 1) {
-				m.cursor++
-				m.saveNow("Anahtar rotasyon sırası güncellendi")
+		case isMoveDownKey(key):
+			if len(stored) <= 1 {
+				m.toast = "Sıralamak için bu sağlayıcıda en az 2 kayıtlı anahtar olmalı"
+			} else if row.keyIdx >= len(stored)-1 {
+				m.toast = "Bu anahtar zaten son sırada"
+			} else if m.cfg.MoveAPIKey(row.provider, row.keyIdx, 1) {
+				newIdx := row.keyIdx + 1
+				m.focusRowMatch(func(r settingsRow) bool {
+					return r.id == "stored_key" && r.provider == row.provider && r.keyIdx == newIdx
+				})
+				m.saveNow(fmt.Sprintf("%s anahtarı #%d. sıraya indi", row.provider, newIdx+1))
 			}
 		}
 	case "openai_base_url":
@@ -581,12 +931,13 @@ func (m SettingsModel) handleRadarsTabRow(row settingsRow, key string) (tea.Mode
 		case "enter", "e":
 			m.editingRadar = row.radar
 			m.radarFieldIdx = 0
-		case "x", "d", "delete":
+		case "x", "delete", "backspace":
 			if len(m.cfg.Radars) <= 1 {
 				m.errMsg = "En az 1 radar profili kalmalıdır"
 				return m, nil
 			}
 			delete(m.cfg.Radars, row.radar)
+			m.clampCursor(m.buildRows())
 			m.saveNow("Radar silindi: " + row.radar)
 		}
 	}
@@ -619,37 +970,37 @@ func (m SettingsModel) handleRadarEditorKey(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 
 	key := msg.String()
 	switch m.radarFieldIdx {
-	case 0: // Enabled
+	case 0:
 		if key == " " || key == "enter" || key == "left" || key == "right" {
 			r.Enabled = !r.Enabled
 			m.cfg.Radars[m.editingRadar] = r
 			m.saveNow(m.editingRadar + " durumu güncellendi")
 		}
-	case 1: // Description
+	case 1:
 		if key == "enter" || key == "e" {
 			return m, m.openInput(promptRadarDesc, "", "Radar açıklaması...", r.Description, false)
 		}
-	case 2: // Stars
+	case 2:
 		if key == "enter" || key == "e" {
 			return m, m.openInput(promptRadarStars, "", "15..450", r.Stars, false)
 		}
-	case 3: // Languages
+	case 3:
 		if key == "enter" || key == "e" {
 			return m, m.openInput(promptRadarLangs, "", "Go, Rust, TypeScript", strings.Join(r.Languages, ", "), false)
 		}
-	case 4: // Keywords
+	case 4:
 		if key == "enter" || key == "e" {
 			return m, m.openInput(promptRadarKeywords, "", "database, proxy, compiler", strings.Join(r.Keywords, ", "), false)
 		}
-	case 5: // ExcludeKeywords
+	case 5:
 		if key == "enter" || key == "e" {
 			return m, m.openInput(promptRadarExcludes, "", "mcp, agent, claude", strings.Join(r.ExcludeKeywords, ", "), false)
 		}
-	case 6: // Topics
+	case 6:
 		if key == "enter" || key == "e" {
 			return m, m.openInput(promptRadarTopics, "", "ebpf, wasm", strings.Join(r.Topics, ", "), false)
 		}
-	case 7: // PushedWithinDays
+	case 7:
 		if key == "left" || key == "h" {
 			r.PushedWithinDays = maxInt(0, r.PushedWithinDays-2)
 			m.cfg.Radars[m.editingRadar] = r
@@ -659,7 +1010,7 @@ func (m SettingsModel) handleRadarEditorKey(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 			m.cfg.Radars[m.editingRadar] = r
 			m.saveNow("pushed_within_days güncellendi")
 		}
-	case 8: // CreatedWithinDays
+	case 8:
 		if key == "left" || key == "h" {
 			r.CreatedWithinDays = maxInt(0, r.CreatedWithinDays-15)
 			m.cfg.Radars[m.editingRadar] = r
@@ -669,7 +1020,7 @@ func (m SettingsModel) handleRadarEditorKey(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 			m.cfg.Radars[m.editingRadar] = r
 			m.saveNow("created_within_days güncellendi")
 		}
-	case 9: // BatchSize
+	case 9:
 		if key == "left" || key == "h" {
 			r.BatchSize = maxInt(5, r.EffectiveBatchSize()-5)
 			m.cfg.Radars[m.editingRadar] = r
@@ -679,13 +1030,13 @@ func (m SettingsModel) handleRadarEditorKey(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 			m.cfg.Radars[m.editingRadar] = r
 			m.saveNow("batch_size güncellendi")
 		}
-	case 10: // GoodFirstIssues
+	case 10:
 		if key == " " || key == "enter" || key == "left" || key == "right" {
 			r.GoodFirstIssues = !r.GoodFirstIssues
 			m.cfg.Radars[m.editingRadar] = r
 			m.saveNow("good_first_issues güncellendi")
 		}
-	case 11: // SearchSort
+	case 11:
 		if key == " " || key == "enter" || key == "left" || key == "right" {
 			sorts := []string{"", "stars", "updated"}
 			cur := 0
@@ -699,7 +1050,7 @@ func (m SettingsModel) handleRadarEditorKey(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 			m.cfg.Radars[m.editingRadar] = r
 			m.saveNow("search_sort güncellendi")
 		}
-	case 12: // Prompt
+	case 12:
 		if key == "enter" || key == "e" {
 			return m, m.openInput(promptRadarPrompt, "", "Bu radara özel LLM puanlama kriteri...", r.Prompt, false)
 		}
@@ -751,19 +1102,13 @@ func (m SettingsModel) handleDefaultsTabRow(row settingsRow, key string) (tea.Mo
 	return m, nil
 }
 
-func (m SettingsModel) currentFallbackSlice() []string {
-	if m.cfg.LLM.FallbackProviders != nil {
-		return append([]string{}, m.cfg.LLM.FallbackProviders...)
-	}
-	return config.DefaultFallbackProviders()
-}
-
 func (m SettingsModel) buildRows() []settingsRow {
 	var rows []settingsRow
 
 	switch m.tab {
 	case settingsTabLLM:
 		rows = append(rows,
+			settingsRow{kind: itemAction, id: "test_chain_btn", label: "[⚡ Aktif API & Fallback Zincirini Test Et]", value: "t: seçili · T: tüm zincir"},
 			settingsRow{kind: itemAction, id: "primary_provider", label: "Birincil Sağlayıcı", value: "< " + m.cfg.LLM.Provider + " >"},
 			settingsRow{kind: itemAction, id: "language", label: "LLM Özet Dili", value: "< " + m.cfg.Language + " >"},
 			settingsRow{kind: itemAction, id: "batch_size", label: "RPD Paket Boyutu (batch_size)", value: fmt.Sprintf("< %d repo / tek HTTP isteği >", m.cfg.LLM.BatchSize)},
@@ -771,26 +1116,20 @@ func (m SettingsModel) buildRows() []settingsRow {
 			settingsRow{kind: itemAction, id: "concurrency", label: "Eşzamanlı Worker (concurrency)", value: fmt.Sprintf("< %d >", m.cfg.LLM.Concurrency)},
 			settingsRow{kind: itemAction, id: "delay_ms", label: "İstek Arası Bekleme (RPM koruma)", value: fmt.Sprintf("< %d ms >", m.cfg.LLM.RequestDelayMs)},
 			settingsRow{kind: itemAction, id: "save_unscored", label: "Sıfır Veri Kaybı ([--] Son Halka)", value: boolCheck(m.cfg.LLM.SaveUnscoredOnFailure)},
-			settingsRow{kind: itemHeader, label: "── Yedek Sağlayıcı Sırası (Space: aç/kapa · K/J: sırala) ──"},
+			settingsRow{kind: itemHeader, label: "── Yedek Sağlayıcı Sırası (Space: aç/kapa · u/d veya K/J: taşı · t: test) ──"},
 		)
-		fb := m.currentFallbackSlice()
-		// Enabled fallback providers first in their exact priority order
+		fb := m.cfg.VisibleFallbackProviders()
 		for rankIdx, p := range fb {
-			if p == m.cfg.LLM.Provider {
-				continue
-			}
-			keyInfo := m.providerKeySummary(p)
 			rows = append(rows, settingsRow{
 				kind:     itemAction,
 				id:       "fb_provider",
 				provider: p,
 				label:    fmt.Sprintf("[x] %d. %-10s", rankIdx+1, p),
-				value:    keyInfo,
+				value:    m.providerKeySummary(p),
 			})
 		}
-		// Disabled secondary providers
 		for _, p := range config.AllProviders() {
-			if p == m.cfg.LLM.Provider || indexOfStr(fb, p) >= 0 {
+			if strings.EqualFold(p, m.cfg.LLM.Provider) || indexOfStr(fb, p) >= 0 {
 				continue
 			}
 			rows = append(rows, settingsRow{
@@ -804,7 +1143,7 @@ func (m SettingsModel) buildRows() []settingsRow {
 
 		inspectedProv := config.AllProviders()[m.modelProvIdx]
 		rows = append(rows,
-			settingsRow{kind: itemHeader, label: "── Sağlayıcı Model Zinciri (Space: aç/kapa · K/J: sırala · +: ekle) ──"},
+			settingsRow{kind: itemHeader, label: "── Sağlayıcı Model Zinciri (Space: aç/kapa · u/d veya K/J: taşı · t: test) ──"},
 			settingsRow{kind: itemAction, id: "model_provider_picker", label: "Düzenlenen Model Listesi", value: "< " + inspectedProv + " >"},
 		)
 		activeModels := m.cfg.EffectiveModels(inspectedProv)
@@ -844,9 +1183,10 @@ func (m SettingsModel) buildRows() []settingsRow {
 			ghVal += " [ENV]"
 		}
 		rows = append(rows,
-			settingsRow{kind: itemHeader, label: "── GitHub GraphQL Erişimi (Enter: düzenle · x: temizle) ──"},
+			settingsRow{kind: itemAction, id: "test_chain_btn", label: "[⚡ GitHub & Tüm Aktif API Anahtarlarını Test Et]", value: "Enter/T"},
+			settingsRow{kind: itemHeader, label: "── GitHub GraphQL Erişimi (Enter: düzenle · t: test · x: temizle) ──"},
 			settingsRow{kind: itemAction, id: "github_token", label: "GitHub Token", value: ghVal},
-			settingsRow{kind: itemHeader, label: "── Çoklu LLM API Anahtar Havuzları (Enter: ekle · K/J: sırala · x: sil) ──"},
+			settingsRow{kind: itemHeader, label: "── Çoklu LLM Anahtarları (Enter: ekle · u/d veya K/J: taşı · t: test · x: sil) ──"},
 		)
 		for _, p := range []string{"gemini", "groq", "openai", "anthropic"} {
 			allKeys := m.cfg.EffectiveAPIKeys(p)
@@ -867,18 +1207,33 @@ func (m SettingsModel) buildRows() []settingsRow {
 				}
 			}
 			for i, sk := range stored {
+				effIdx := i + 1
+				for ei, ke := range allKeys {
+					if ke.Key == sk {
+						effIdx = ei + 1
+						break
+					}
+				}
+				valBadge := "[config.toml · t: test]"
+				if pr, ok := m.keyProbeStatuses[fmt.Sprintf("%s#%d", p, effIdx)]; ok {
+					if pr.OK {
+						valBadge = fmt.Sprintf("[config.toml · ✓ %dms]", pr.Latency.Milliseconds())
+					} else {
+						valBadge = "[config.toml · ✗ HATA]"
+					}
+				}
 				rows = append(rows, settingsRow{
 					kind:     itemAction,
 					id:       "stored_key",
 					provider: p,
 					keyIdx:   i,
 					label:    fmt.Sprintf("    Key #%d: %s", i+1, config.MaskSecret(sk)),
-					value:    "[config.toml]",
+					value:    valBadge,
 				})
 			}
 		}
 		rows = append(rows,
-			settingsRow{kind: itemHeader, label: "── Özel API Uç Noktaları ──"},
+			settingsRow{kind: itemHeader, label: "── Özel API Uç Noktaları (Enter: düzenle · t: test) ──"},
 			settingsRow{kind: itemAction, id: "openai_base_url", label: "OpenAI / OpenRouter Base URL", value: m.cfg.LLM.OpenAIBaseURL},
 			settingsRow{kind: itemAction, id: "ollama_endpoint", label: "Lokal Ollama Endpoint", value: m.cfg.EffectiveOllamaEndpoint()},
 		)
@@ -928,6 +1283,9 @@ func (m SettingsModel) providerKeySummary(provider string) string {
 	}
 	n := len(m.cfg.EffectiveAPIKeys(provider))
 	if n == 0 {
+		if provider == "openai" && !strings.Contains(strings.ToLower(m.cfg.LLM.OpenAIBaseURL), "api.openai.com") && strings.TrimSpace(m.cfg.LLM.OpenAIBaseURL) != "" {
+			return "özel URL (anahtarsız hazır)"
+		}
 		return "(anahtar yok — atlanır)"
 	}
 	return fmt.Sprintf("%d anahtar hazır", n)
@@ -1003,6 +1361,8 @@ func (m SettingsModel) View() string {
 
 	if m.promptMode != promptNone {
 		b.WriteString("Değer girin: " + m.input.View() + "  " + tuiDim.Render("(Enter: kaydet · Esc: iptal)") + "\n")
+	} else if m.testing {
+		b.WriteString(m.spinner.View() + " " + m.testingLabel + "\n")
 	} else if m.errMsg != "" {
 		b.WriteString(tuiErrStyle.Render("Hata: "+m.errMsg) + "\n")
 	} else if m.toast != "" {
@@ -1016,7 +1376,7 @@ func (m SettingsModel) View() string {
 	if m.tab == settingsTabRadars && m.editingRadar != "" {
 		backHint = "Esc: radar listesine dön"
 	}
-	b.WriteString(tuiDim.Render("Tab/1-4: sekme · ↑/↓: gezin · Space/Enter/←/→: değiştir · K/J: öncelik taşı · " + backHint))
+	b.WriteString(tuiDim.Render("Tab/1-4: sekme · ↑/↓: gezin · Space/Enter/←/→: değiştir · u/d veya K/J: öncelik taşı · t/T: API test · " + backHint))
 	return b.String()
 }
 
@@ -1120,10 +1480,16 @@ func (m SettingsModel) renderPreviewPane(maxW, maxH int) string {
 		}
 	}
 
-	// Default right-pane view: Live 3D Quality-First Fallback Matrix!
-	b.WriteString(tuiSectionHead.Render("Canlı 3D Fallback Matrisi (Kalite Öncelikli)") + "\n")
+	b.WriteString(tuiSectionHead.Render("Canlı 3D Fallback Matrisi & API Durumu") + "\n")
 	if m.configPath != "" {
 		b.WriteString(tuiDim.Render(truncateRunes(m.configPath, maxW)) + "\n")
+	}
+	if m.ghProbeOK != nil {
+		if *m.ghProbeOK {
+			b.WriteString(tuiBadgeOK.Render("GitHub: ✓ "+truncateRunes(m.ghProbeSummary, maxW-12)) + "\n")
+		} else {
+			b.WriteString(tuiErrStyle.Render("GitHub: ✗ "+truncateRunes(m.ghProbeSummary, maxW-12)) + "\n")
+		}
 	}
 	b.WriteString("\n")
 
@@ -1138,16 +1504,34 @@ func (m SettingsModel) renderPreviewPane(maxW, maxH int) string {
 		return b.String()
 	}
 
-	maxVisible := maxInt(6, maxH-8)
+	usedLines := 5
 	for i, t := range chain {
-		if i >= maxVisible {
-			b.WriteString(tuiDim.Render(fmt.Sprintf("  ... +%d ek fallback adımı daha\n", len(chain)-maxVisible)))
+		if usedLines >= maxH-3 {
+			b.WriteString(tuiDim.Render(fmt.Sprintf("  ... +%d ek fallback adımı daha\n", len(chain)-i)))
 			break
 		}
-		hint := config.ModelQuotaHint(t.Provider, t.Model)
+		statusBadge := ""
+		errLine := ""
+		if pr, tested := m.probeStatuses[t.Label()]; tested {
+			if pr.OK {
+				statusBadge = " " + tuiBadgeOK.Render(fmt.Sprintf("✓ %dms", pr.Latency.Milliseconds()))
+			} else {
+				statusBadge = " " + tuiErrStyle.Render("✗ HATA")
+				errLine = "    " + tuiErrStyle.Render(truncateRunes(pr.Error, maxW-5)) + "\n"
+			}
+		}
+
 		step := fmt.Sprintf("%2d. %s/%s [%s]", i+1, t.Provider, t.Model, t.MaskedKey())
-		b.WriteString(truncateRunes(step, maxW) + "\n")
-		b.WriteString("    " + tuiDim.Render(truncateRunes(hint+" · kaynak:"+t.KeySource, maxW-4)) + "\n")
+		b.WriteString(truncateRunes(step, maxInt(16, maxW-10)) + statusBadge + "\n")
+		usedLines++
+		if errLine != "" {
+			b.WriteString(errLine)
+			usedLines++
+		} else {
+			hint := config.ModelQuotaHint(t.Provider, t.Model)
+			b.WriteString("    " + tuiDim.Render(truncateRunes(hint+" · "+t.BaseURL, maxW-4)) + "\n")
+			usedLines++
+		}
 	}
 
 	b.WriteString("\n")

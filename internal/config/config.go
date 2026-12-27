@@ -391,7 +391,7 @@ func (c *Config) SetValue(key, value string) error {
 		p := strings.ToLower(v)
 		switch p {
 		case "gemini", "openai", "groq", "ollama", "anthropic", "none":
-			c.LLM.Provider = p
+			c.SetPrimaryProvider(p)
 		default:
 			return fmt.Errorf("unsupported provider %q (expected gemini, openai, groq, ollama, anthropic, or none)", v)
 		}

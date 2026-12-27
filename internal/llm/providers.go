@@ -264,6 +264,14 @@ func (o *OpenAICompatScorer) complete(ctx context.Context, sysPrompt, userPrompt
 
 	raw, err := postJSONWithRetry(ctx, o.HTTPClient, url, headers, body, o.FastFail)
 	if err != nil {
+		// Some OpenAI-compatible proxies (e.g. proxied Gemini/Claude gateways) reject response_format.
+		if httpErr, ok := err.(*HTTPStatusError); ok && httpErr.StatusCode == http.StatusBadRequest &&
+			(strings.Contains(strings.ToLower(httpErr.Body), "response_format") || strings.Contains(strings.ToLower(httpErr.Body), "json_object")) {
+			delete(body, "response_format")
+			raw, err = postJSONWithRetry(ctx, o.HTTPClient, url, headers, body, o.FastFail)
+		}
+	}
+	if err != nil {
 		return "", err
 	}
 

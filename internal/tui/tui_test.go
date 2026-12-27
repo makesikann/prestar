@@ -3,11 +3,13 @@ package tui
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/makesikann/prestar/internal/config"
+	"github.com/makesikann/prestar/internal/llm"
 	"github.com/makesikann/prestar/internal/store"
 )
 
@@ -148,12 +150,12 @@ func TestSettingsModelTabsAndAutoSave(t *testing.T) {
 	cfg := config.DefaultConfig()
 	sm := NewSettingsModel(cfgPath, cfg, false)
 
-	// Tab 0: adjust batch_size right arrow (8 -> 9) and verify auto-save to disk
-	next, _ := sm.Update(tea.KeyMsg{Type: tea.KeyDown}) // language
-	sm = next.(SettingsModel)
-	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyDown}) // batch_size
-	sm = next.(SettingsModel)
-	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRight})
+	// Tab 0 rows: 0=test_chain_btn, 1=primary_provider, 2=language, 3=batch_size
+	for range 3 {
+		next, _ := sm.Update(tea.KeyMsg{Type: tea.KeyDown})
+		sm = next.(SettingsModel)
+	}
+	next, _ := sm.Update(tea.KeyMsg{Type: tea.KeyRight})
 	sm = next.(SettingsModel)
 
 	loaded, _, exists, err := config.Load(cfgPath)
@@ -168,5 +170,88 @@ func TestSettingsModelTabsAndAutoSave(t *testing.T) {
 		if v := sm.View(); v == "" {
 			t.Fatalf("tab %c rendered empty view", tabKey)
 		}
+	}
+}
+
+func TestSettingsModelPriorityReorderingAndProbe(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+	cfg := config.DefaultConfig()
+	// Simulate user's tricky config state where primary was duplicated at index 0 of fallback_providers!
+	cfg.LLM.Provider = "openai"
+	cfg.LLM.OpenAIBaseURL = "http://localhost:8787/v1"
+	cfg.LLM.FallbackProviders = []string{"openai", "gemini", "groq"}
+	_, _ = cfg.AddAPIKey("gemini", "gem-first-1111")
+	_, _ = cfg.AddAPIKey("gemini", "gem-second-2222")
+
+	sm := NewSettingsModel(cfgPath, cfg, false)
+
+	// 1) Reorder fallback_providers: focus groq (#2 visible fallback) and press 'K' to move it above gemini (#1)
+	sm.focusRowMatch(func(r settingsRow) bool {
+		return r.id == "fb_provider" && r.provider == "groq"
+	})
+	next, _ := sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'K'}})
+	sm = next.(SettingsModel)
+
+	visFB := sm.Config().VisibleFallbackProviders()
+	if len(visFB) != 2 || visFB[0] != "groq" || visFB[1] != "gemini" {
+		t.Fatalf("expected groq moved above gemini via 'K', got %v", visFB)
+	}
+	// Move groq back down with lowercase 'd'
+	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	sm = next.(SettingsModel)
+	visFB = sm.Config().VisibleFallbackProviders()
+	if visFB[0] != "gemini" || visFB[1] != "groq" {
+		t.Fatalf("expected groq moved back below gemini via 'd', got %v", visFB)
+	}
+
+	// 2) Reorder models: switch inspected model provider to gemini (idx 0) and move 2nd model up via 'u' and down via 'J'
+	sm.modelProvIdx = 0
+	sm.focusRowMatch(func(r settingsRow) bool {
+		return r.id == "model_item" && r.provider == "gemini" && r.model == "gemini-3.1-flash-lite"
+	})
+	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	sm = next.(SettingsModel)
+	if got := sm.Config().EffectiveModels("gemini")[0]; got != "gemini-3.1-flash-lite" {
+		t.Fatalf("expected gemini-3.1-flash-lite at #1 after 'u', got %q", got)
+	}
+	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'J'}})
+	sm = next.(SettingsModel)
+	if got := sm.Config().EffectiveModels("gemini")[0]; got != "gemini-3.5-flash-lite" {
+		t.Fatalf("expected gemini-3.5-flash-lite restored to #1 after 'J', got %q", got)
+	}
+
+	// 3) Switch to Tab 2 (API Keys) and reorder stored Gemini keys with 'K' and 'd' (verifying 'd' moves down, NOT deletes!)
+	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
+	sm = next.(SettingsModel)
+	sm.focusRowMatch(func(r settingsRow) bool {
+		return r.id == "stored_key" && r.provider == "gemini" && r.keyIdx == 1
+	})
+	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'K'}})
+	sm = next.(SettingsModel)
+	stored := sm.Config().ConfigStoredKeys("gemini")
+	if len(stored) != 2 || stored[0] != "gem-second-2222" {
+		t.Fatalf("expected gem-second-2222 moved to #1 via 'K', got %v", stored)
+	}
+	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	sm = next.(SettingsModel)
+	stored = sm.Config().ConfigStoredKeys("gemini")
+	if len(stored) != 2 || stored[0] != "gem-first-1111" {
+		t.Fatalf("expected 'd' to move key back down without deleting, got %v", stored)
+	}
+
+	// 4) Simulate live API probe completion message and verify badge rendering in View()
+	target := sm.Config().BuildFallbackChain()[0]
+	next, _ = sm.Update(singleProbeDoneMsg{
+		llmResult: llm.ProbeResult{
+			Target:   target,
+			OK:       true,
+			Latency:  245 * time.Millisecond,
+			Score:    8,
+			Category: "CLI",
+		},
+	})
+	sm = next.(SettingsModel)
+	if !strings.Contains(sm.View(), "245ms") {
+		t.Fatalf("expected probe latency badge 245ms in settings View()")
 	}
 }

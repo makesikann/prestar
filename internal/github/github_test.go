@@ -139,3 +139,33 @@ func TestSearchRadarMissingToken(t *testing.T) {
 		t.Fatalf("expected error for missing GitHub token")
 	}
 }
+
+func TestClientPing(t *testing.T) {
+	if _, _, _, err := NewClient("").Ping(context.Background()); err == nil {
+		t.Fatalf("expected error when pinging with empty token")
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer gh-good" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"message":"Bad credentials"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"viewer":{"login":"makesikann"},"rateLimit":{"remaining":4988}}}`))
+	}))
+	defer srv.Close()
+
+	good := NewClient("gh-good")
+	good.Endpoint = srv.URL
+	login, rem, _, err := good.Ping(context.Background())
+	if err != nil || login != "makesikann" || rem != 4988 {
+		t.Fatalf("unexpected Ping result: login=%q rem=%d err=%v", login, rem, err)
+	}
+
+	bad := NewClient("gh-bad")
+	bad.Endpoint = srv.URL
+	if _, _, _, err := bad.Ping(context.Background()); err == nil {
+		t.Fatalf("expected 401 error from Ping with bad token")
+	}
+}

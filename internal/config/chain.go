@@ -351,21 +351,74 @@ func (c *Config) EffectiveModels(provider string) []string {
 	}
 
 	var list []string
-	// If this is the active primary provider and c.LLM.Model is explicitly set, put it first
-	// unless it belongs to a completely different provider's stock defaults.
-	if strings.EqualFold(c.LLM.Provider, p) {
-		m := strings.TrimSpace(c.LLM.Model)
-		if m != "" && !isForeignStockDefault(p, m) {
-			list = append(list, m)
-		}
-	}
-
 	if len(configured) > 0 {
+		// Respect exact user-configured ordering so priority moves (K/J, u/d) are never overridden.
 		list = append(list, configured...)
+		if strings.EqualFold(c.LLM.Provider, p) {
+			m := strings.TrimSpace(c.LLM.Model)
+			if m != "" && !isForeignStockDefault(p, m) {
+				list = append(list, m)
+			}
+		}
 	} else {
+		if strings.EqualFold(c.LLM.Provider, p) {
+			m := strings.TrimSpace(c.LLM.Model)
+			if m != "" && !isForeignStockDefault(p, m) {
+				list = append(list, m)
+			}
+		}
 		list = append(list, DefaultProviderModels(p)...)
 	}
 	return dedupeStrings(list)
+}
+
+// VisibleFallbackProviders returns active secondary fallback providers excluding the current primary provider.
+func (c *Config) VisibleFallbackProviders() []string {
+	primary := strings.ToLower(strings.TrimSpace(c.LLM.Provider))
+	var raw []string
+	if c.LLM.FallbackProviders != nil {
+		raw = c.LLM.FallbackProviders
+	} else {
+		raw = DefaultFallbackProviders()
+	}
+	var out []string
+	for _, p := range dedupeStrings(raw) {
+		pl := strings.ToLower(p)
+		if pl == primary || pl == "" || pl == "none" {
+			continue
+		}
+		switch pl {
+		case "gemini", "groq", "openai", "anthropic", "ollama":
+			out = append(out, pl)
+		}
+	}
+	return out
+}
+
+// SetPrimaryProvider switches the primary provider cleanly, rotating the previous primary
+// into FallbackProviders and removing the new primary from FallbackProviders.
+func (c *Config) SetPrimaryProvider(newProvider string) {
+	oldP := strings.ToLower(strings.TrimSpace(c.LLM.Provider))
+	newP := strings.ToLower(strings.TrimSpace(newProvider))
+	fb := c.VisibleFallbackProviders()
+
+	var updatedFB []string
+	if oldP != "" && oldP != "none" && oldP != newP {
+		updatedFB = append(updatedFB, oldP)
+	}
+	for _, p := range fb {
+		if p != newP && p != oldP {
+			updatedFB = append(updatedFB, p)
+		}
+	}
+	c.LLM.Provider = newP
+	c.LLM.FallbackProviders = dedupeStrings(updatedFB)
+	if newP != "" && newP != "none" {
+		models := c.EffectiveModels(newP)
+		if len(models) > 0 {
+			c.LLM.Model = models[0]
+		}
+	}
 }
 
 // SetProviderModels replaces the model chain for a provider (and syncs LLM.Model if primary).
@@ -449,6 +502,10 @@ func (c *Config) BuildFallbackChain() []FallbackTarget {
 		}
 
 		keys := c.EffectiveAPIKeys(prov)
+		// Allow custom local/self-hosted OpenAI-compatible gateways even without an API key.
+		if len(keys) == 0 && prov == "openai" && isCustomOpenAIEndpoint(c.LLM.OpenAIBaseURL) {
+			keys = []KeyEntry{{Key: "", Source: "custom-url"}}
+		}
 		if len(keys) == 0 {
 			// Skip unconfigured cloud fallback providers automatically.
 			continue
@@ -484,6 +541,11 @@ func (c *Config) BuildFallbackChain() []FallbackTarget {
 		}
 	}
 	return chain
+}
+
+func isCustomOpenAIEndpoint(rawURL string) bool {
+	u := strings.ToLower(strings.TrimSpace(rawURL))
+	return u != "" && !strings.Contains(u, "api.openai.com")
 }
 
 func isForeignStockDefault(provider, model string) bool {

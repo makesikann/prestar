@@ -31,12 +31,13 @@ CGO_ENABLED=0 go build -o prestar ./cmd/prestar
 prestar init
 prestar config
 
-# CLI üzerinden çoklu anahtar ekleme ve aktif fallback matrisini görme
+# CLI üzerinden çoklu anahtar ekleme, zinciri görme ve canlı API testi
 prestar config set github-token ghp_...
 prestar config add-key gemini AIzaKey1...
 prestar config add-key gemini AIzaKey2...
 prestar config add-key groq gsk_...
 prestar config chain
+prestar config test --all
 
 # Aktif radarları tarayın
 prestar scan
@@ -54,6 +55,7 @@ prestar
 | :--- | :--- |
 | `prestar` / `prestar tui` | Çift panelli interaktif Bubble Tea inceleme ekranını açar |
 | `prestar config` / `prestar config tui` | 4 sekmeli interaktif **TUI Ayarlar & Fallback Stüdyosunu** açar |
+| `prestar config test [--all]` | GitHub token'ını ve aktif LLM/Fallback hedeflerini canlı API çağrısıyla test eder |
 | `prestar config chain` | Aktif 3D (`Provider × Model × Key`) fallback geçiş matrisini listeler |
 | `prestar config add-key <p> <key>` / `clear-keys <p>` | Sağlayıcıların çoklu API anahtar havuzlarını yönetir |
 | `prestar config show \| set <k> <v>` | Konfigürasyonu görüntüler veya günceller |
@@ -81,6 +83,14 @@ prestar
 - `u`: Sadece puansız (`[--]`) kayıtları arka planda puanla
 - `c`: **4 Sekmeli TUI Ayarlar & Fallback Stüdyosunu** aç (`Esc` ile canlı dön)
 - `q` / `Esc`: Çıkış
+
+### TUI Ayarlar Stüdyosu Kısayolları (`prestar config` veya `c`)
+
+- `Tab` / `1-4`: Sekme değiştir (`LLM & Fallback` · `API Anahtarları` · `Radar Profilleri` · `Filtre & Barajlar`)
+- `u` / `d` veya `K` / `J` (veya `[` / `]`): Yedek sağlayıcı, model zinciri ve API anahtarı öncelik sırasını yukarı/aşağı taşı
+- `t`: Seçili satırdaki API anahtarını, modeli, özel URL'yi veya GitHub token'ını canlı test et
+- `T`: GitHub GraphQL + tüm 3D fallback matrisini uçtan uca canlı test et
+- `Space` / `Enter` / `←` / `→`: Seçeneği aç/kapa veya değeri değiştir (`x`: sil)
 
 ## Lisans
 

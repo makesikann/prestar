@@ -110,3 +110,55 @@ func TestGemma16KPayloadAdaptation(t *testing.T) {
 		t.Fatalf("expected gemma README to be trimmed for 16K TPM budget")
 	}
 }
+
+func TestProbeTargetAndOpenAIResponseFormatRetry(t *testing.T) {
+	var attempts int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := atomic.AddInt32(&attempts, 1)
+		var payload map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		if _, hasRF := payload["response_format"]; hasRF {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"response_format json_object is not supported by this upstream model"}}`))
+			return
+		}
+		if n < 2 {
+			t.Fatalf("expected retry without response_format on attempt 2")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"score\":8,\"category\":\"CLI\",\"summary\":\"Sağlık testi başarılı\",\"why_notable\":\"OK\",\"tags\":[\"go\"],\"is_noise\":false}"}}]}`))
+	}))
+	defer srv.Close()
+
+	target := config.FallbackTarget{
+		Provider: "openai",
+		Model:    "gemini1/models/gemini-3.5-flash-lite",
+		BaseURL:  srv.URL,
+		KeyIndex: 1,
+	}
+	pr := ProbeTarget(context.Background(), target)
+	if !pr.OK || pr.Score != 8 || pr.Category != "CLI" {
+		t.Fatalf("expected ProbeTarget OK with score 8/CLI, got %+v", pr)
+	}
+	if atomic.LoadInt32(&attempts) != 2 {
+		t.Fatalf("expected 2 HTTP attempts (with and without response_format), got %d", attempts)
+	}
+
+	// Verify failure reporting on 401
+	failSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"invalid api key"}`))
+	}))
+	defer failSrv.Close()
+
+	badRes := ProbeTarget(context.Background(), config.FallbackTarget{
+		Provider: "groq",
+		Model:    "llama-3.3-70b-versatile",
+		APIKey:   "bad",
+		BaseURL:  failSrv.URL,
+		KeyIndex: 1,
+	})
+	if badRes.OK || !strings.Contains(badRes.Error, "401") {
+		t.Fatalf("expected 401 failure in ProbeResult, got %+v", badRes)
+	}
+}

@@ -308,6 +308,72 @@ func (c *Client) FetchReadmes(ctx context.Context, fullNames []string) (map[stri
 	return result, nil
 }
 
+// Ping verifies the GitHub GraphQL token and returns the authenticated username, remaining quota, and latency.
+func (c *Client) Ping(ctx context.Context) (string, int, time.Duration, error) {
+	if strings.TrimSpace(c.Token) == "" {
+		return "", 0, 0, fmt.Errorf("GitHub token ayarlanmadı")
+	}
+	endpoint := c.Endpoint
+	if endpoint == "" {
+		endpoint = defaultEndpoint
+	}
+	httpClient := c.HTTPClient
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 15 * time.Second}
+	}
+
+	start := time.Now()
+	bodyBytes, err := json.Marshal(map[string]any{
+		"query": `query { viewer { login } rateLimit { remaining } }`,
+	})
+	if err != nil {
+		return "", 0, 0, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return "", 0, 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "prestar-cli")
+
+	resp, err := httpClient.Do(req)
+	latency := time.Since(start)
+	if err != nil {
+		return "", 0, latency, fmt.Errorf("bağlantı hatası: %w", err)
+	}
+	raw, readErr := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if readErr != nil {
+		return "", 0, latency, readErr
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", 0, latency, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+
+	var parsed struct {
+		Data struct {
+			Viewer struct {
+				Login string `json:"login"`
+			} `json:"viewer"`
+			RateLimit struct {
+				Remaining int `json:"remaining"`
+			} `json:"rateLimit"`
+		} `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return "", 0, latency, fmt.Errorf("yanıt ayrıştırılamadı: %w", err)
+	}
+	if len(parsed.Errors) > 0 {
+		return "", 0, latency, fmt.Errorf("GraphQL hatası: %s", parsed.Errors[0].Message)
+	}
+	return parsed.Data.Viewer.Login, parsed.Data.RateLimit.Remaining, latency, nil
+}
+
 func (c *Client) execSearch(ctx context.Context, query string, first int, after *string) (*graphQLResponse, error) {
 	endpoint := c.Endpoint
 	if endpoint == "" {

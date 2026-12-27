@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
 	"github.com/makesikann/prestar/internal/config"
+	"github.com/makesikann/prestar/internal/github"
 	"github.com/makesikann/prestar/internal/llm"
 	"github.com/makesikann/prestar/internal/tui"
 	"github.com/spf13/cobra"
@@ -22,11 +24,15 @@ func newConfigCmd() *cobra.Command {
 			status = cfgPath
 		}
 		chain := cfg.BuildFallbackChain()
+		fbText := "(yok)"
+		if visFB := cfg.VisibleFallbackProviders(); len(visFB) > 0 {
+			fbText = strings.Join(visFB, " -> ")
+		}
 		fmt.Printf("Config dosyası   : %s\n", status)
 		fmt.Printf("Veritabanı       : %s\n", dbPath)
 		fmt.Printf("Dil              : %s\n", cfg.Language)
 		fmt.Printf("GitHub Token     : %s\n", config.MaskSecret(cfg.EffectiveGitHubToken()))
-		fmt.Printf("LLM Sağlayıcı    : %s (yedekler: %s)\n", cfg.LLM.Provider, strings.Join(cfg.LLM.FallbackProviders, " -> "))
+		fmt.Printf("LLM Sağlayıcı    : %s (yedekler: %s)\n", cfg.LLM.Provider, fbText)
 		fmt.Printf("Birincil Model   : %s\n", llm.ResolveModel(cfg.LLM.Provider, cfg.LLM.Model))
 		fmt.Printf("Fallback Matrisi : %d aktif adım ('prestar config chain' ile görüntüleyin)\n", len(chain))
 		fmt.Printf("LLM Batch Size   : %d repo/istek (RPD tasarrufu)\n", cfg.LLM.BatchSize)
@@ -172,6 +178,61 @@ func newConfigCmd() *cobra.Command {
 		},
 	}
 
-	configCmd.AddCommand(tuiSubCmd, showCmd, chainCmd, setCmd, addKeyCmd, clearKeysCmd)
+	var testAll bool
+	testCmd := &cobra.Command{
+		Use:   "test",
+		Short: "GitHub token'ını ve aktif LLM/Fallback hedeflerini canlı API çağrısıyla test eder",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, _, _, err := config.Load(flagConfigPath)
+			if err != nil {
+				return err
+			}
+
+			ctx := context.Background()
+			fmt.Println("1) GitHub GraphQL API Testi:")
+			ghTok := cfg.EffectiveGitHubToken()
+			if ghTok == "" {
+				fmt.Println("   ✗ GitHub token ayarlanmadı")
+			} else {
+				login, rem, lat, err := github.NewClient(ghTok).Ping(ctx)
+				if err != nil {
+					fmt.Printf("   ✗ HATA (%dms): %v\n", lat.Milliseconds(), err)
+				} else {
+					fmt.Printf("   ✓ BAŞARILI (%dms) — Hesap: @%s · Kalan GraphQL Kota: %d\n", lat.Milliseconds(), login, rem)
+				}
+			}
+
+			fmt.Println("\n2) LLM & Fallback API Testi:")
+			if strings.EqualFold(cfg.LLM.Provider, "none") {
+				fmt.Println("   · LLM devre dışı (provider = none)")
+				return nil
+			}
+			chain := cfg.BuildFallbackChain()
+			if len(chain) == 0 {
+				fmt.Println("   ✗ Aktif LLM hedefi bulunamadı")
+				return nil
+			}
+			targets := chain
+			if !testAll && len(targets) > 1 {
+				targets = targets[:1]
+				fmt.Printf("   (Birincil hedef test ediliyor; tüm %d adımı test etmek için --all ekleyin)\n", len(chain))
+			}
+
+			for i, t := range targets {
+				pr := llm.ProbeTarget(ctx, t)
+				if pr.OK {
+					fmt.Printf("   ✓ [%d/%d] %-38s BAŞARILI (%dms · JSON yanıt doğrulandı)\n",
+						i+1, len(targets), t.Label()+" ("+t.BaseURL+")", pr.Latency.Milliseconds())
+				} else {
+					fmt.Printf("   ✗ [%d/%d] %-38s BAŞARISIZ (%dms): %s\n",
+						i+1, len(targets), t.Label()+" ("+t.BaseURL+")", pr.Latency.Milliseconds(), pr.Error)
+				}
+			}
+			return nil
+		},
+	}
+	testCmd.Flags().BoolVar(&testAll, "all", false, "Fallback matrisindeki tüm adımları sırayla test et")
+
+	configCmd.AddCommand(tuiSubCmd, showCmd, chainCmd, testCmd, setCmd, addKeyCmd, clearKeysCmd)
 	return configCmd
 }
