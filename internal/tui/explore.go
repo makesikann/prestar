@@ -832,7 +832,24 @@ func (m ExploreModel) isSignalsMode() bool {
 	if m.cfg == nil {
 		return false
 	}
-	return strings.EqualFold(m.cfg.LLM.Provider, "none") || len(m.cfg.BuildFallbackChain()) == 0
+	prov := strings.ToLower(strings.TrimSpace(m.cfg.LLM.Provider))
+	if prov == "" || prov == "none" {
+		return true
+	}
+	chain := m.cfg.BuildFallbackChain()
+	if len(chain) == 0 {
+		return true
+	}
+	// Match CLI NewScorerOrNoop parity: secondary ollama alone should not make TUI claim AI mode.
+	if prov == "ollama" {
+		return false
+	}
+	for _, t := range chain {
+		if t.Provider != "ollama" {
+			return false
+		}
+	}
+	return true
 }
 
 func previewReadmeLines(raw string, maxLines, maxRunes int) string {

@@ -30,13 +30,18 @@ func newConfigCmd() *cobra.Command {
 		if visFB := cfg.VisibleFallbackProviders(); len(visFB) > 0 {
 			fbText = strings.Join(visFB, " -> ")
 		}
+		_, autoNoLLM, _ := llm.NewScorerOrNoop(cfg, false)
+		modeLine := fmt.Sprintf(i18n.T("%d active steps (view with 'prestar config chain')", "%d aktif adım ('prestar config chain' ile görüntüleyin)"), len(chain))
+		if autoNoLLM || strings.EqualFold(cfg.LLM.Provider, "none") {
+			modeLine = i18n.T("signals mode (no API key required)", "signals modu (API anahtarı gerekmez)")
+		}
 		fmt.Printf(i18n.T("Config file      : %s\n", "Config dosyası   : %s\n"), status)
 		fmt.Printf(i18n.T("Database         : %s\n", "Veritabanı       : %s\n"), dbPath)
 		fmt.Printf(i18n.T("Language         : %s\n", "Dil              : %s\n"), cfg.Language)
 		fmt.Printf("GitHub Token     : %s\n", config.MaskSecret(cfg.EffectiveGitHubToken()))
 		fmt.Printf(i18n.T("LLM Provider     : %s (fallbacks: %s)\n", "LLM Sağlayıcı    : %s (yedekler: %s)\n"), cfg.LLM.Provider, fbText)
 		fmt.Printf(i18n.T("Primary Model    : %s\n", "Birincil Model   : %s\n"), llm.ResolveModel(cfg.LLM.Provider, cfg.LLM.Model))
-		fmt.Printf(i18n.T("Fallback Order   : %d active steps (view with 'prestar config chain')\n", "Yedek Zinciri    : %d aktif adım ('prestar config chain' ile görüntüleyin)\n"), len(chain))
+		fmt.Printf(i18n.T("Fallback Order   : %s\n", "Yedek Zinciri    : %s\n"), modeLine)
 		fmt.Printf(i18n.T("Batch Size       : %d repos/request\n", "Paket Boyutu     : %d repo/istek\n"), cfg.LLM.BatchSize)
 		fmt.Printf(i18n.T("Scan Limit       : %d\n", "Tarama Limiti    : %d\n"), cfg.LLM.MaxReposPerScan)
 		fmt.Printf(i18n.T("Parallel / Delay : %d / %dms\n", "Eşzamanlı/Bekleme: %d / %dms\n"), cfg.LLM.Concurrency, cfg.LLM.RequestDelayMs)
@@ -209,7 +214,7 @@ func newConfigCmd() *cobra.Command {
 			fmt.Println(i18n.T("1) GitHub Connection Test:", "1) GitHub Bağlantı Testi:"))
 			ghTok := cfg.EffectiveGitHubToken()
 			if ghTok == "" {
-				fmt.Println(i18n.T("   ✗ GitHub token not configured", "   ✗ GitHub token ayarlanmadı"))
+				fmt.Println(i18n.T("   · GitHub: anonymous mode active (REST · ~10 searches/min) — run 'prestar auth login' for 5,000 req/hr & CI/release signals", "   · GitHub: anonim mod aktif (REST · ~10 arama/dk) — 5.000 istek/saat ve CI/release sinyalleri için 'prestar auth login' çalıştırın"))
 			} else {
 				login, rem, lat, err := github.NewClient(ghTok).Ping(ctx)
 				if err != nil {
@@ -221,12 +226,22 @@ func newConfigCmd() *cobra.Command {
 
 			fmt.Println(i18n.T("\n2) LLM & Fallback API Test:", "\n2) LLM & Fallback API Testi:"))
 			if strings.EqualFold(cfg.LLM.Provider, "none") {
-				fmt.Println(i18n.T("   · LLM disabled (provider = none)", "   · LLM devre dışı (provider = none)"))
+				fmt.Println(i18n.T("   · signals mode active (no API key required)", "   · signals modu aktif (API anahtarı gerekmez)"))
 				return nil
 			}
-			chain := cfg.BuildFallbackChain()
+			scorer, autoNoLLM, _ := llm.NewScorerOrNoop(cfg, false)
+			if autoNoLLM {
+				fmt.Println(i18n.T("   · signals mode active (no API key configured — add a key anytime in 'prestar config' for AI scoring)", "   · signals modu aktif (API anahtarı yok — AI puanlama için 'prestar config' üzerinden dilediğinizde ekleyebilirsiniz)"))
+				return nil
+			}
+			var chain []config.FallbackTarget
+			if fs, ok := scorer.(*llm.FallbackScorer); ok {
+				chain = fs.Targets()
+			} else {
+				chain = cfg.BuildFallbackChain()
+			}
 			if len(chain) == 0 {
-				fmt.Println(i18n.T("   ✗ No active LLM targets found", "   ✗ Aktif LLM hedefi bulunamadı"))
+				fmt.Println(i18n.T("   · signals mode active (no active LLM targets)", "   · signals modu aktif (aktif LLM hedefi yok)"))
 				return nil
 			}
 			targets := chain

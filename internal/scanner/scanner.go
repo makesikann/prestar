@@ -2,6 +2,7 @@ package scanner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -120,6 +121,17 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 
 		res, err := ghClient.SearchRadar(ctx, nr.Radar, now)
 		if err != nil {
+			var rlErr *github.RateLimitError
+			if errors.As(err, &rlErr) && rIdx > 0 {
+				// Preserve already-collected candidates from earlier radars instead of aborting the whole scan.
+				report.Radars = report.Radars[:rIdx]
+				report.AnonymousGitHub = report.AnonymousGitHub || rlErr.Anonymous
+				report.QuotaHint = fmt.Sprintf(i18n.T(
+					"Scanned %d/%d radars before hitting GitHub rate limit. %s",
+					"GitHub hız sınırına takılmadan önce %d/%d radar tarandı. %s",
+				), rIdx, len(radars), rlErr.Error())
+				break
+			}
 			return nil, fmt.Errorf(i18n.T("radar %q scan failed: %w", "radar %q taraması başarısız: %w"), nr.Name, err)
 		}
 

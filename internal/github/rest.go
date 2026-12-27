@@ -115,6 +115,10 @@ func (c *Client) searchRadarREST(ctx context.Context, radar config.RadarConfig, 
 
 		if resp.StatusCode == http.StatusTooManyRequests ||
 			(resp.StatusCode == http.StatusForbidden && (rl.Remaining == 0 || strings.Contains(strings.ToLower(string(raw)), "rate limit"))) {
+			if qIdx > 0 && len(out.Repos) > 0 {
+				out.RateLimit.Remaining = 0
+				break
+			}
 			return nil, &RateLimitError{
 				Anonymous: true,
 				Remaining: rl.Remaining,

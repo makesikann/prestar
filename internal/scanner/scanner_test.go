@@ -449,3 +449,62 @@ func TestAnonymousScanPreservesExistingSignals(t *testing.T) {
 		t.Fatalf("expected stars updated to 120, got %d", after.Stars)
 	}
 }
+
+func TestPartialAnonymousScanKeepsEarlierRadars(t *testing.T) {
+	var calls int32
+	rawSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("Partial anonymous README content for testing. ", 12)))
+	}))
+	defer rawSrv.Close()
+
+	restSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := atomic.AddInt32(&calls, 1)
+		if n > 1 {
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+			return
+		}
+		w.Header().Set("X-RateLimit-Remaining", "1")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"total_count": 1,
+			"items": [{
+				"id": 801,
+				"full_name": "org/kept-from-first-radar",
+				"html_url": "https://github.com/org/kept-from-first-radar",
+				"description": "Must survive rate limit on radar 2",
+				"stargazers_count": 50,
+				"language": "Go",
+				"license": {"spdx_id": "MIT"},
+				"created_at": "2026-12-20T00:00:00Z",
+				"pushed_at": "2026-12-27T12:00:00Z"
+			}]
+		}`))
+	}))
+	defer restSrv.Close()
+
+	cfg := config.DefaultConfig()
+	cfg.Radars = map[string]config.RadarConfig{
+		"a-first":  {Enabled: true, Keywords: []string{"cli"}, BatchSize: 5},
+		"b-second": {Enabled: true, Keywords: []string{"tui"}, BatchSize: 5},
+	}
+
+	st, err := store.Open(filepath.Join(t.TempDir(), "prestar.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	gh := github.NewClient("")
+	gh.RESTEndpoint = restSrv.URL
+	gh.RawBaseURL = rawSrv.URL
+
+	rep, err := Run(context.Background(), cfg, st, gh, alwaysFailScorer{}, ScanOptions{NoLLM: true, Now: time.Now().UTC()})
+	if err != nil {
+		t.Fatalf("expected graceful partial scan, got error: %v", err)
+	}
+	if len(rep.Radars) != 1 || len(rep.NewQualified) != 1 || !strings.Contains(rep.QuotaHint, "1/2") {
+		t.Fatalf("unexpected partial report: radars=%d qualified=%d hint=%q", len(rep.Radars), len(rep.NewQualified), rep.QuotaHint)
+	}
+}

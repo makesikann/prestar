@@ -409,6 +409,8 @@ func (m SettingsModel) renderPreviewPane(maxW, maxH int) string {
 		} else {
 			b.WriteString(tuiErrStyle.Render("GitHub: ✗ "+truncateRunes(m.ghProbeSummary, maxW-12)) + "\n")
 		}
+	} else if m.cfg.EffectiveGitHubToken() == "" {
+		b.WriteString(tuiDim.Render(i18n.T("GitHub: anonymous mode (REST · ~10/min)", "GitHub: anonim mod (REST · ~10/dk)")) + "\n")
 	}
 	b.WriteString("\n")
 
@@ -418,8 +420,15 @@ func (m SettingsModel) renderPreviewPane(maxW, maxH int) string {
 	}
 
 	chain := m.cfg.BuildFallbackChain()
-	if len(chain) == 0 {
-		b.WriteString(tuiErrStyle.Render(i18n.T("No active LLM targets! Add at least one key in '3. API KEYS'.", "Aktif LLM hedefi yok! '3. API ANAHTARLARI' sekmesinden en az bir anahtar ekleyin.")) + "\n")
+	hasCloudTarget := false
+	for _, t := range chain {
+		if t.Provider != "ollama" {
+			hasCloudTarget = true
+			break
+		}
+	}
+	if len(chain) == 0 || (!hasCloudTarget && !strings.EqualFold(m.cfg.LLM.Provider, "ollama")) {
+		b.WriteString(tuiDim.Render(i18n.T("Signals mode active (no LLM key needed). Add a key in '3. API KEYS' to enable AI scoring.", "Signals modu aktif (LLM anahtarı gerekmez). AI puanlama için '3. API ANAHTARLARI' sekmesinden anahtar ekleyebilirsiniz.")) + "\n")
 		return b.String()
 	}
 
