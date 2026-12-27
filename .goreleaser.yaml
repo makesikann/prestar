@@ -1,0 +1,71 @@
+version: 2
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: prestar
+    main: ./cmd/prestar
+    binary: prestar
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  - id: default
+    formats:
+      - tar.gz
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    files:
+      - README.md
+      - LICENSE
+
+checksum:
+  name_template: "checksums.txt"
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+
+homebrew_casks:
+  - name: prestar
+    ids:
+      - default
+    binaries:
+      - prestar
+    directory: Casks
+    repository:
+      owner: makesikann
+      name: homebrew-tap
+      branch: main
+      token: '{{ .Env.GH_TOKEN }}'
+    skip_upload: '{{ if .Env.GH_TOKEN }}false{{ else }}true{{ end }}'
+    homepage: "https://github.com/makesikann/prestar"
+    description: "Find early, high-signal GitHub repos in your terminal before they trend"
+    hooks:
+      post:
+        install: |
+          if OS.mac?
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/prestar"]
+          end

@@ -1,6 +1,7 @@
-# Binaries
+# Binaries and build outputs
 /prestar
 /prestar.exe
+/dist/
 
 # Local SQLite databases
 *.db
@@ -11,5 +12,6 @@
 prestar.toml
 config.toml
 
-# Test artifacts
+# Local audit notes & test artifacts
+AUDIT_REPORT.md
 coverage.out

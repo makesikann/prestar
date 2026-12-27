@@ -33,8 +33,23 @@
 
 ## Quickstart
 
+**Homebrew (macOS / Linux):**
+
+```bash
+brew install makesikann/tap/prestar
+```
+
+**Go:**
+
 ```bash
 go install github.com/makesikann/prestar/cmd/prestar@latest
+```
+
+**Prebuilt binaries (Windows / macOS / Linux):** download from [Releases](https://github.com/makesikann/prestar/releases).
+
+Then run:
+
+```bash
 prestar scan
 prestar
 ```
