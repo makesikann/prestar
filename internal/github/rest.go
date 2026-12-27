@@ -48,8 +48,8 @@ func (e *RateLimitError) Error() string {
 	}
 	if e.Anonymous {
 		return fmt.Sprintf(i18n.T(
-			"GitHub anonymous search limit reached (resets in %s). Connect your GitHub account ('gh auth login' or GITHUB_TOKEN) for higher quota, CI/release signals, and more repos.",
-			"GitHub anonim arama sınırı doldu (%s sonra yenilenir). Daha yüksek kota, CI/release sinyalleri ve daha fazla repo için 'gh auth login' veya GITHUB_TOKEN ile hesabınızı bağlayın.",
+			"GitHub anonymous search limit reached (resets in %s). Connect your account with 'prestar auth login' (or 'gh auth login') for 5,000 req/hr, CI/release signals, and more repos.",
+			"GitHub anonim arama sınırı doldu (%s sonra yenilenir). 5.000 istek/saat, CI/release sinyalleri ve daha fazla repo için 'prestar auth login' (veya 'gh auth login') ile hesabınızı bağlayın.",
 		), wait)
 	}
 	return fmt.Sprintf(i18n.T(

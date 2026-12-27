@@ -113,7 +113,8 @@ func (m SettingsModel) buildRows() []settingsRow {
 		}
 		rows = append(rows,
 			settingsRow{kind: itemAction, id: "test_chain_btn", label: i18n.T("[Test GitHub & All Active API Keys]", "[GitHub & Tüm Aktif API Anahtarlarını Test Et]"), value: "Enter/T"},
-			settingsRow{kind: itemHeader, label: i18n.T("── GitHub GraphQL Access (Enter: edit · t: test · x: clear) ──", "── GitHub GraphQL Erişimi (Enter: düzenle · t: test · x: temizle) ──")},
+			settingsRow{kind: itemHeader, label: i18n.T("── GitHub Access (OAuth or manual token · t: test · x: clear) ──", "── GitHub Erişimi (OAuth veya manuel token · t: test · x: temizle) ──")},
+			settingsRow{kind: itemAction, id: "github_oauth", label: i18n.T("[Login with GitHub (OAuth)]", "[GitHub ile Giriş Yap (OAuth)]"), value: i18n.T("read:user (browser)", "read:user (tarayıcı)")},
 			settingsRow{kind: itemAction, id: "github_token", label: "GitHub Token", value: ghVal},
 			settingsRow{kind: itemHeader, label: i18n.T("── Multi-Key LLM Pools (Enter: add · u/d: move · t: test · x: del) ──", "── Çoklu LLM Anahtarları (Enter: ekle · u/d: taşı · t: test · x: sil) ──")},
 		)

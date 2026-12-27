@@ -33,7 +33,7 @@ prestar scan
 prestar
 ```
 
-Runs out of the box using GitHub's anonymous REST search (~10 searches/min) plus `raw.githubusercontent.com` READMEs, deterministic engineering signals, and star velocity (`★/day`). Connect your GitHub account (`gh auth login` or `GITHUB_TOKEN`) anytime for 5,000 req/hr and CI/release signals, and optionally add an LLM key (`prestar config`) for summaries, noise filtering, and 1–10 scoring.
+Runs out of the box using GitHub's anonymous REST search (~10 searches/min) plus `raw.githubusercontent.com` READMEs, deterministic engineering signals, and star velocity (`★/day`). Run `prestar auth login` (or use `Login with GitHub (OAuth)` inside `prestar config` → `3. API Keys`) anytime for 5,000 req/hr and CI/release signals, and optionally add an LLM key for summaries, noise filtering, and 1–10 scoring.
 
 ```bash
 # Optional: Setup wizard or TUI Settings Studio
@@ -59,6 +59,7 @@ prestar rescore --unscored-only
 | Command | Description |
 | :--- | :--- |
 | `prestar` / `prestar tui` | Open the dual-pane interactive Bubble Tea inbox |
+| `prestar auth login \| status \| logout` | Connect or inspect your GitHub account via OAuth Device Flow (`read:user`) |
 | `prestar config` / `prestar config tui` | Open the 4-tab interactive **TUI Settings & Fallback Studio** |
 | `prestar config test [--all]` | Live API probe for the GitHub token and active LLM/fallback targets |
 | `prestar config models [provider]` | Discover live available models from a provider's `/models` endpoint |

@@ -136,8 +136,8 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 			report.AnonymousGitHub = true
 			if res.RateLimit.Remaining <= 2 {
 				report.QuotaHint = fmt.Sprintf(i18n.T(
-					"Anonymous GitHub search quota is low (%d left/min). Connect your account ('gh auth login' or GITHUB_TOKEN) for 5,000 req/hr and CI/release signals.",
-					"Anonim GitHub arama kotası azaldı (%d kalan/dk). 5.000 istek/saat ve CI/release sinyalleri için 'gh auth login' veya GITHUB_TOKEN ile hesabınızı bağlayın.",
+					"Anonymous GitHub search quota is low (%d left/min). Run 'prestar auth login' to connect your account for 5,000 req/hr and CI/release signals.",
+					"Anonim GitHub arama kotası azaldı (%d kalan/dk). 5.000 istek/saat ve CI/release sinyalleri için 'prestar auth login' ile hesabınızı bağlayın.",
 				), res.RateLimit.Remaining)
 			}
 		}

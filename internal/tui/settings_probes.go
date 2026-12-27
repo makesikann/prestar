@@ -29,6 +29,26 @@ func (m *SettingsModel) clearProviderProbes(provider string) {
 }
 
 
+func (m SettingsModel) startGitHubOAuth() (tea.Model, tea.Cmd) {
+	if m.testing {
+		return m, nil
+	}
+	m.testing = true
+	m.testingLabel = i18n.T("Requesting GitHub login code...", "GitHub giriş kodu alınıyor...")
+	cmd := func() tea.Msg {
+		dc, err := github.RequestDeviceCode(context.Background(), github.ResolveOAuthClientID())
+		return oauthCodeMsg{dc: dc, err: err}
+	}
+	return m, tea.Batch(m.spinner.Tick, cmd)
+}
+
+func (m SettingsModel) pollGitHubOAuth(ctx context.Context, dc github.DeviceCodeResponse) tea.Cmd {
+	return func() tea.Msg {
+		token, err := github.PollDeviceToken(ctx, github.ResolveOAuthClientID(), dc)
+		return oauthDoneMsg{token: token, err: err}
+	}
+}
+
 func (m SettingsModel) startModelDiscovery(provider string) (tea.Model, tea.Cmd) {
 	if m.testing {
 		return m, nil

@@ -362,6 +362,11 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 
 func (m SettingsModel) handleKeysTabRow(row settingsRow, key string) (tea.Model, tea.Cmd) {
 	switch row.id {
+	case "github_oauth":
+		if key == "enter" || key == " " {
+			m.pendingConfirm = ""
+			return m.startGitHubOAuth()
+		}
 	case "github_token":
 		if key == "enter" || key == "a" || key == " " {
 			m.pendingConfirm = ""

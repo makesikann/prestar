@@ -44,8 +44,8 @@ func newWatchCmd() *cobra.Command {
 			initGH := github.NewClient(cfg.EffectiveGitHubToken())
 			if strings.TrimSpace(initGH.Token) == "" {
 				fmt.Println(i18n.T(
-					"Anonymous GitHub mode active (no token required · ~10 searches/min). Connect your account ('gh auth login' or GITHUB_TOKEN) anytime for CI/release signals and higher quota.",
-					"Anonim GitHub modu aktif (token gerekmez · ~10 arama/dk). CI/release sinyalleri ve daha yüksek kota için dilediğinizde 'gh auth login' veya GITHUB_TOKEN ile hesabınızı bağlayabilirsiniz.",
+					"Anonymous GitHub mode active (no token required · ~10 searches/min). Run 'prestar auth login' anytime for CI/release signals and higher quota.",
+					"Anonim GitHub modu aktif (token gerekmez · ~10 arama/dk). CI/release sinyalleri ve daha yüksek kota için dilediğinizde 'prestar auth login' çalıştırabilirsiniz.",
 				))
 			}
 			if _, autoNoLLM, err := llm.NewScorerOrNoop(cfg, noLLM); err != nil {

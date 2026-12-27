@@ -76,6 +76,7 @@ func NewRootCmd() *cobra.Command {
 	root.PersistentFlags().StringVar(&flagConfigPath, "config", "", i18n.T("Custom config.toml file path", "Özel config.toml dosya yolu"))
 
 	root.AddCommand(
+		newAuthCmd(),
 		newInitCmd(),
 		newScanCmd(),
 		newRescoreCmd(),

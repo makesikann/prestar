@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/makesikann/prestar/internal/config"
+	"github.com/makesikann/prestar/internal/github"
 	"github.com/makesikann/prestar/internal/i18n"
 	"github.com/makesikann/prestar/internal/llm"
 )
@@ -93,6 +95,16 @@ type modelsDiscoveredMsg struct {
 	err      error
 }
 
+type oauthCodeMsg struct {
+	dc  github.DeviceCodeResponse
+	err error
+}
+
+type oauthDoneMsg struct {
+	token string
+	err   error
+}
+
 // SettingsModel config.toml için 4 sekmeli tam kapsamlı Bubble Tea yapılandırma stüdyosudur.
 type SettingsModel struct {
 	cfg            *config.Config
@@ -110,6 +122,7 @@ type SettingsModel struct {
 	spinner        spinner.Model
 	testing          bool
 	testingLabel     string
+	oauthCancel      context.CancelFunc
 	probeStatuses    map[string]llm.ProbeResult
 	keyProbeStatuses map[string]llm.ProbeResult
 	discoveredModels map[string][]string
@@ -267,6 +280,35 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.discoveredModels[msg.provider] = msg.models
 		m.toast = fmt.Sprintf(i18n.T("Loaded %d live models for %s (Space to toggle)", "%s için %d canlı model yüklendi (Space ile aç/kapa)"), len(msg.models), msg.provider)
 		return m, nil
+	case oauthCodeMsg:
+		if msg.err != nil {
+			m.testing = false
+			m.testingLabel = ""
+			m.errMsg = fmt.Sprintf(i18n.T("GitHub OAuth failed: %v", "GitHub OAuth başarısız: %v"), msg.err)
+			return m, nil
+		}
+		_ = OpenURL(msg.dc.VerificationURI)
+		ctx, cancel := context.WithCancel(context.Background())
+		m.oauthCancel = cancel
+		m.testing = true
+		m.testingLabel = fmt.Sprintf(i18n.T("GitHub code: %s — Open %s (Esc to cancel)", "GitHub kodu: %s — %s adresini açın (iptal için Esc)"), msg.dc.UserCode, msg.dc.VerificationURI)
+		return m, tea.Batch(m.spinner.Tick, m.pollGitHubOAuth(ctx, msg.dc))
+	case oauthDoneMsg:
+		if m.oauthCancel != nil {
+			m.oauthCancel()
+			m.oauthCancel = nil
+		}
+		m.testing = false
+		m.testingLabel = ""
+		if msg.err != nil {
+			m.errMsg = fmt.Sprintf(i18n.T("GitHub login failed: %v", "GitHub girişi başarısız: %v"), msg.err)
+			return m, nil
+		}
+		m.cfg.GitHubToken = msg.token
+		m.ghProbeOK = nil
+		m.ghProbeSummary = ""
+		m.saveNow(i18n.T("GitHub connected via OAuth", "GitHub OAuth ile bağlandı"))
+		return m.startContextualProbe(settingsRow{id: "github_token"})
 	case singleProbeDoneMsg:
 		m.testing = false
 		m.testingLabel = ""
@@ -336,12 +378,24 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		switch msg.String() {
 		case "ctrl+c":
+			if m.oauthCancel != nil {
+				m.oauthCancel()
+				m.oauthCancel = nil
+			}
 			m.Done = true
 			if m.embedded {
 				return m, nil
 			}
 			return m, tea.Quit
 		case "q", "esc":
+			if m.oauthCancel != nil {
+				m.oauthCancel()
+				m.oauthCancel = nil
+				m.testing = false
+				m.testingLabel = ""
+				m.toast = i18n.T("GitHub login cancelled", "GitHub girişi iptal edildi")
+				return m, nil
+			}
 			m.Done = true
 			if m.embedded {
 				return m, nil
