@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/makesikann/prestar/internal/digest"
 	"github.com/makesikann/prestar/internal/github"
@@ -51,7 +53,10 @@ func newScanCmd() *cobra.Command {
 				))
 			}
 
-			rep, err := scanner.Run(context.Background(), cfg, st, ghClient, scorer, scanner.ScanOptions{
+			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+			defer stop()
+
+			rep, err := scanner.Run(ctx, cfg, st, ghClient, scorer, scanner.ScanOptions{
 				RadarName: radarName,
 				NoLLM:     noLLM || autoNoLLM,
 				OnProgress: func(msg string) {
@@ -79,7 +84,13 @@ func newScanCmd() *cobra.Command {
 			}
 			fmt.Printf(i18n.T("\n\nScan completed in %s (LLM Requests / RPD: %d%s).\n", "\n\nTarama %s içinde tamamlandı (Harcanan LLM İsteği / RPD: %d%s).\n"), rep.Duration.Round(10000000), rep.LLMRequests, fbInfo)
 			if rep.SavedUnscored > 0 {
-				fmt.Printf(i18n.T("Note: The entire LLM chain was exhausted, so %d new candidates were saved unscored ([--]) to prevent data loss. You can run 'prestar rescore --unscored-only' later.\n", "Not: Tüm LLM zinciri tükendiği için %d yeni aday veri kaybı olmaması adına puansız ([--]) kaydedildi. Sonra 'prestar rescore --unscored-only' çalıştırabilirsiniz.\n"), rep.SavedUnscored)
+				fmt.Printf(i18n.T("Note: %d new candidates were saved unscored ([--]) to prevent data loss. You can run 'prestar rescore --unscored-only' later.\n", "Not: %d yeni aday veri kaybı olmaması adına puansız ([--]) kaydedildi. Sonra 'prestar rescore --unscored-only' çalıştırabilirsiniz.\n"), rep.SavedUnscored)
+			}
+			if rep.FirstError != "" {
+				fmt.Printf(i18n.T("First error: %s\n", "İlk hata: %s\n"), rep.FirstError)
+			}
+			if rep.DBErrors > 0 {
+				fmt.Printf(i18n.T("Database write errors: %d\n", "Veritabanı yazma hatası: %d\n"), rep.DBErrors)
 			}
 			fmt.Println()
 			if len(rep.NewQualified) > 0 {

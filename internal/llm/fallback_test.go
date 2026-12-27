@@ -153,6 +153,24 @@ func TestNewScorerOrNoopAutoDegradesWithoutKeys(t *testing.T) {
 	}
 }
 
+func TestFallbackScorerModelScoped403KeepsKey(t *testing.T) {
+	targets := []config.FallbackTarget{
+		{Provider: "gemini", Model: "gemini-helium", APIKey: "shared-key-1111", KeyIndex: 1},
+		{Provider: "gemini", Model: "gemini-3.5-flash-lite", APIKey: "shared-key-1111", KeyIndex: 1},
+	}
+	s0 := &stubTargetScorer{err: &HTTPStatusError{StatusCode: http.StatusForbidden, Body: "permission denied for model gemini-helium"}}
+	s1 := &stubTargetScorer{score: 9}
+
+	fs := NewFallbackScorerWithCustom(targets, []Scorer{s0, s1})
+	res, err := fs.Score(context.Background(), ScoreInput{FullName: "org/perm-test"})
+	if err != nil {
+		t.Fatalf("expected fallback to second model on model-scoped 403, got err=%v", err)
+	}
+	if res.Score != 9 || atomic.LoadInt32(&s1.calls) != 1 {
+		t.Fatalf("expected score 9 from second model with same key, got %+v calls=%d", res, s1.calls)
+	}
+}
+
 func TestGemma16KPayloadAdaptation(t *testing.T) {
 	var captured map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -45,6 +45,8 @@ type ScanReport struct {
 	LLMRequests     int
 	SavedUnscored   int
 	SkippedByBudget int
+	DBErrors        int
+	FirstError      string
 	FallbackSummary string
 	Duration        time.Duration
 }
@@ -66,6 +68,8 @@ type RescoreReport struct {
 	Qualified       int
 	NoiseCount      int
 	Errors          int
+	DBErrors        int
+	FirstError      string
 	LLMRequests     int
 	FallbackSummary string
 	ScoreHistogram  map[int]int
@@ -102,18 +106,6 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 	isNoop := opts.NoLLM || llm.IsNoop(scorer)
 	report := &ScanReport{
 		Radars: make([]RadarReport, len(radars)),
-	}
-
-	type queuedItem struct {
-		radarIdx      int
-		radarName     string
-		radarPrompt   string
-		minScore      int
-		candidate     github.CandidateRepo
-		cleanedReadme string
-		initVel       float64
-		initVelSrc    string
-		isUpgrade     bool
 	}
 
 	var globalQueue []queuedItem
@@ -268,8 +260,22 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 		if cfg.LLM.MaxReposPerScan > 0 && len(globalQueue) > cfg.LLM.MaxReposPerScan {
 			trimmed := globalQueue[cfg.LLM.MaxReposPerScan:]
 			for _, skipped := range trimmed {
-				report.Radars[skipped.radarIdx].SkippedByBudget++
+				rr := &report.Radars[skipped.radarIdx]
+				rr.SkippedByBudget++
 				report.SkippedByBudget++
+				if cfg.LLM.SaveUnscoredOnFailure && !skipped.isUpgrade {
+					unscoredRepo := buildUnscoredRepo(skipped, now)
+					if saveErr := st.SaveNewRepo(ctx, unscoredRepo); saveErr != nil {
+						report.DBErrors++
+						if report.FirstError == "" {
+							report.FirstError = fmt.Sprintf("%s: %v", skipped.candidate.FullName, saveErr)
+						}
+					} else {
+						rr.SavedUnscored++
+						report.SavedUnscored++
+						report.NewQualified = append(report.NewQualified, *unscoredRepo)
+					}
+				}
 			}
 			globalQueue = globalQueue[:cfg.LLM.MaxReposPerScan]
 		}
@@ -323,36 +329,18 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 			rr := &report.Radars[item.radarIdx]
 			if br.Err != nil {
 				rr.ScoreErrors++
-				// Sıfır veri kaybı için son yedek: yeni keşifleri puanlanmamış ([--]) kaydet ki hiçbir şey kaybolmasın.
+				if report.FirstError == "" {
+					report.FirstError = fmt.Sprintf("%s: %v", item.candidate.FullName, br.Err)
+				}
+				// Zero-data-loss final fallback: save brand-new discoveries unscored ([--]) so nothing is lost.
 				if cfg.LLM.SaveUnscoredOnFailure && !item.isUpgrade {
-					unscoredRepo := &store.Repo{
-						FullName:         item.candidate.FullName,
-						GitHubID:         item.candidate.GitHubID,
-						URL:              item.candidate.URL,
-						Description:      item.candidate.Description,
-						Language:         item.candidate.Language,
-						LicenseSPDX:      item.candidate.LicenseSPDX,
-						HasCI:            item.candidate.HasCI,
-						HasRelease:       item.candidate.HasRelease,
-						Stars:            item.candidate.Stars,
-						Forks:            item.candidate.Forks,
-						OpenIssues:       item.candidate.OpenIssues,
-						GoodFirstIssues:  item.candidate.GoodFirstIssues,
-						HelpWantedIssues: item.candidate.HelpWantedIssues,
-						Topics:           item.candidate.Topics,
-						ReadmeExcerpt:    item.cleanedReadme,
-						RepoCreatedAt:    item.candidate.CreatedAt,
-						RepoPushedAt:     item.candidate.PushedAt,
-						RadarName:        item.radarName,
-						Status:           store.StatusNew,
-						VelocityPerDay:   item.initVel,
-						VelocitySource:   item.initVelSrc,
-						FirstSeenAt:      now,
-						LastSeenAt:       now,
-						ScoredAt:         nil,
-					}
-					unscoredRepo.RankScore = rank.ComputeRank(0, unscoredRepo.VelocityPerDay)
-					if saveErr := st.SaveNewRepo(ctx, unscoredRepo); saveErr == nil {
+					unscoredRepo := buildUnscoredRepo(item, now)
+					if saveErr := st.SaveNewRepo(ctx, unscoredRepo); saveErr != nil {
+						report.DBErrors++
+						if report.FirstError == "" {
+							report.FirstError = fmt.Sprintf("%s: %v", item.candidate.FullName, saveErr)
+						}
+					} else {
 						rr.SavedUnscored++
 						report.SavedUnscored++
 						report.NewQualified = append(report.NewQualified, *unscoredRepo)
@@ -541,17 +529,24 @@ func Rescore(ctx context.Context, cfg *config.Config, st *store.Store, ghClient 
 
 	now := time.Now().UTC()
 	for i, br := range results {
+		r := repos[i]
 		if br.Err != nil {
 			rep.Errors++
+			if rep.FirstError == "" {
+				rep.FirstError = fmt.Sprintf("%s: %v", r.FullName, br.Err)
+			}
 			continue
 		}
-		r := repos[i]
 		minScore := cfg.Defaults.MinScore
 		if rc, ok := cfg.Radars[r.RadarName]; ok {
 			minScore = rc.EffectiveMinScore(cfg.Defaults)
 		}
 		if err := st.UpgradeRepoScore(ctx, r.FullName, br.Result.Score, br.Result.Category, br.Result.Summary, br.Result.WhyNotable, br.Result.Tags, br.Result.IsNoise, now); err != nil {
 			rep.Errors++
+			rep.DBErrors++
+			if rep.FirstError == "" {
+				rep.FirstError = fmt.Sprintf("%s: %v", r.FullName, err)
+			}
 			continue
 		}
 		rep.Rescored++
@@ -565,4 +560,47 @@ func Rescore(ctx context.Context, cfg *config.Config, st *store.Store, ghClient 
 
 	rep.Duration = time.Since(start)
 	return rep, nil
+}
+
+type queuedItem struct {
+	radarIdx      int
+	radarName     string
+	radarPrompt   string
+	minScore      int
+	candidate     github.CandidateRepo
+	cleanedReadme string
+	initVel       float64
+	initVelSrc    string
+	isUpgrade     bool
+}
+
+func buildUnscoredRepo(item queuedItem, now time.Time) *store.Repo {
+	r := &store.Repo{
+		FullName:         item.candidate.FullName,
+		GitHubID:         item.candidate.GitHubID,
+		URL:              item.candidate.URL,
+		Description:      item.candidate.Description,
+		Language:         item.candidate.Language,
+		LicenseSPDX:      item.candidate.LicenseSPDX,
+		HasCI:            item.candidate.HasCI,
+		HasRelease:       item.candidate.HasRelease,
+		Stars:            item.candidate.Stars,
+		Forks:            item.candidate.Forks,
+		OpenIssues:       item.candidate.OpenIssues,
+		GoodFirstIssues:  item.candidate.GoodFirstIssues,
+		HelpWantedIssues: item.candidate.HelpWantedIssues,
+		Topics:           item.candidate.Topics,
+		ReadmeExcerpt:    item.cleanedReadme,
+		RepoCreatedAt:    item.candidate.CreatedAt,
+		RepoPushedAt:     item.candidate.PushedAt,
+		RadarName:        item.radarName,
+		Status:           store.StatusNew,
+		VelocityPerDay:   item.initVel,
+		VelocitySource:   item.initVelSrc,
+		FirstSeenAt:      now,
+		LastSeenAt:       now,
+		ScoredAt:         nil,
+	}
+	r.RankScore = rank.ComputeRank(0, r.VelocityPerDay)
+	return r
 }

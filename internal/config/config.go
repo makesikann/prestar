@@ -340,10 +340,19 @@ func Save(path string, cfg *Config) error {
 }
 
 var (
-	ghTokenOnce   sync.Once
-	ghTokenCached string
-	ghTokenLookup = defaultGHTokenLookup
+	ghTokenMu        sync.Mutex
+	ghTokenCached    string
+	ghTokenCheckedAt time.Time
+	ghTokenRetryTTL  = 10 * time.Second
+	ghTokenLookup    = defaultGHTokenLookup
 )
+
+func resetGHTokenCache() {
+	ghTokenMu.Lock()
+	ghTokenCached = ""
+	ghTokenCheckedAt = time.Time{}
+	ghTokenMu.Unlock()
+}
 
 func defaultGHTokenLookup() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -355,7 +364,8 @@ func defaultGHTokenLookup() string {
 	return strings.TrimSpace(string(out))
 }
 
-// EffectiveGitHubToken, GITHUB_TOKEN > GH_TOKEN > config.github_token > `gh auth token` sırasıyla anahtarı çözümler.
+// EffectiveGitHubToken resolves GITHUB_TOKEN > GH_TOKEN > config.github_token > `gh auth token`.
+// Non-empty gh CLI tokens are cached for the process; empty results are retried after ghTokenRetryTTL.
 func (c *Config) EffectiveGitHubToken() string {
 	if v := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); v != "" {
 		return v
@@ -366,9 +376,16 @@ func (c *Config) EffectiveGitHubToken() string {
 	if v := strings.TrimSpace(c.GitHubToken); v != "" {
 		return v
 	}
-	ghTokenOnce.Do(func() {
-		ghTokenCached = ghTokenLookup()
-	})
+	ghTokenMu.Lock()
+	defer ghTokenMu.Unlock()
+	if ghTokenCached != "" {
+		return ghTokenCached
+	}
+	if !ghTokenCheckedAt.IsZero() && time.Since(ghTokenCheckedAt) < ghTokenRetryTTL {
+		return ""
+	}
+	ghTokenCached = ghTokenLookup()
+	ghTokenCheckedAt = time.Now()
 	return ghTokenCached
 }
 

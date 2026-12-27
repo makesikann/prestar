@@ -111,3 +111,23 @@ func TestScoreMultiRPDSavings(t *testing.T) {
 		t.Fatalf("unexpected comparative scores: %+v", res)
 	}
 }
+
+func TestParseMultiScoreJSONNoOverwrite(t *testing.T) {
+	expected := []ScoreInput{
+		{FullName: "org/alpha"},
+		{FullName: "org/beta"},
+	}
+	// Item 0 has a corrupted full_name, while item 1 canonically matches org/alpha.
+	// Positional fallback for item 0 must NOT overwrite org/alpha's canonical match!
+	raw := `{"results":[
+		{"full_name":"wrong/corrupted","score":3,"category":"Other","summary":"bad"},
+		{"full_name":"org/alpha","score":9,"category":"CLI","summary":"good"}
+	]}`
+	got, err := ParseMultiScoreJSON(raw, expected)
+	if err != nil {
+		t.Fatalf("ParseMultiScoreJSON: %v", err)
+	}
+	if alpha, ok := got["org/alpha"]; !ok || alpha.Score != 9 {
+		t.Fatalf("expected org/alpha canonical score=9 preserved without overwrite, got %+v", got)
+	}
+}

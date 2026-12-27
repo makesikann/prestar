@@ -85,6 +85,7 @@ type ExploreModel struct {
 	width       int
 	height      int
 	scanning    bool
+	scanCancel  context.CancelFunc
 	spinner     spinner.Model
 	openURL     func(string) error
 	toast       string
@@ -194,7 +195,7 @@ func (m *ExploreModel) applySearchFilter() {
 	}
 }
 
-func (m ExploreModel) runScanCmd() tea.Cmd {
+func (m ExploreModel) runScanCmd(ctx context.Context) tea.Cmd {
 	cfgSnap := m.cfg.Clone()
 	radarName := m.radarNames[m.radarIdx]
 	return func() tea.Msg {
@@ -203,7 +204,7 @@ func (m ExploreModel) runScanCmd() tea.Cmd {
 		if err != nil {
 			return scanFinishedMsg{err: err}
 		}
-		rep, err := scanner.Run(context.Background(), cfgSnap, m.store, ghClient, scorer, scanner.ScanOptions{
+		rep, err := scanner.Run(ctx, cfgSnap, m.store, ghClient, scorer, scanner.ScanOptions{
 			RadarName: radarName,
 			NoLLM:     autoNoLLM,
 		})
@@ -211,7 +212,7 @@ func (m ExploreModel) runScanCmd() tea.Cmd {
 	}
 }
 
-func (m ExploreModel) runUnscoredRescoreCmd() tea.Cmd {
+func (m ExploreModel) runUnscoredRescoreCmd(ctx context.Context) tea.Cmd {
 	cfgSnap := m.cfg.Clone()
 	radarName := m.radarNames[m.radarIdx]
 	return func() tea.Msg {
@@ -220,7 +221,7 @@ func (m ExploreModel) runUnscoredRescoreCmd() tea.Cmd {
 		if err != nil {
 			return rescoreFinishedMsg{err: err}
 		}
-		rep, err := scanner.Rescore(context.Background(), cfgSnap, m.store, ghClient, scorer, scanner.RescoreOptions{
+		rep, err := scanner.Rescore(ctx, cfgSnap, m.store, ghClient, scorer, scanner.RescoreOptions{
 			RadarName:    radarName,
 			OnlyUnscored: true,
 		})
@@ -234,11 +235,18 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case scanFinishedMsg:
 		m.scanning = false
+		if m.scanCancel != nil {
+			m.scanCancel()
+			m.scanCancel = nil
+		}
 		if msg.err != nil {
 			m.errMsg = msg.err.Error()
 			return m, nil
 		}
 		m.errMsg = ""
+		if msg.report.FirstError != "" {
+			m.errMsg = msg.report.FirstError
+		}
 		if msg.autoNoLLM {
 			m.toast = fmt.Sprintf(i18n.T("Scan finished: %d new candidates (signals + velocity)", "Tarama tamamlandı: %d yeni aday (sinyal + ivme)"), len(msg.report.NewQualified))
 		} else {
@@ -250,12 +258,24 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.loadReposCmd()
 	case rescoreFinishedMsg:
 		m.scanning = false
+		if m.scanCancel != nil {
+			m.scanCancel()
+			m.scanCancel = nil
+		}
 		if msg.err != nil {
 			m.errMsg = msg.err.Error()
 			return m, nil
 		}
-		m.errMsg = ""
-		m.toast = fmt.Sprintf(i18n.T("Unscored entries scored: %d/%d repos (RPD: %d)", "Puansız kayıtlar puanlandı: %d/%d repo (RPD: %d)"), msg.report.Rescored, msg.report.TotalSelected, msg.report.LLMRequests)
+		if msg.report.Rescored == 0 && msg.report.Errors > 0 && msg.report.FirstError != "" {
+			m.errMsg = fmt.Sprintf(i18n.T("Rescore failed (0/%d): %s", "Yeniden puanlama başarısız (0/%d): %s"), msg.report.TotalSelected, msg.report.FirstError)
+			m.toast = ""
+		} else {
+			m.errMsg = ""
+			if msg.report.FirstError != "" {
+				m.errMsg = msg.report.FirstError
+			}
+			m.toast = fmt.Sprintf(i18n.T("Unscored entries scored: %d/%d repos (RPD: %d)", "Puansız kayıtlar puanlandı: %d/%d repo (RPD: %d)"), msg.report.Rescored, msg.report.TotalSelected, msg.report.LLMRequests)
+		}
 		if m.inSettings {
 			return m, nil
 		}
@@ -305,6 +325,10 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.searching {
 			switch msg.String() {
 			case "ctrl+c":
+				if m.scanCancel != nil {
+					m.scanCancel()
+					m.scanCancel = nil
+				}
 				return m, tea.Quit
 			case "enter":
 				m.searching = false
@@ -328,6 +352,10 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.errMsg = ""
 		switch msg.String() {
 		case "ctrl+c", "q":
+			if m.scanCancel != nil {
+				m.scanCancel()
+				m.scanCancel = nil
+			}
 			return m, tea.Quit
 		case "esc":
 			if m.searchInput.Value() != "" {
@@ -335,6 +363,10 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.applySearchFilter()
 				m.toast = i18n.T("Search filter cleared", "Arama filtresi temizlendi")
 				return m, nil
+			}
+			if m.scanCancel != nil {
+				m.scanCancel()
+				m.scanCancel = nil
 			}
 			return m, tea.Quit
 		case "/":
@@ -499,15 +531,19 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case "u":
 			if !m.scanning {
+				ctx, cancel := context.WithCancel(context.Background())
+				m.scanCancel = cancel
 				m.scanning = true
 				m.toast = i18n.T("Scoring only unscored ([--]) entries...", "Sadece puansız ([--]) kayıtlar puanlanıyor...")
-				return m, tea.Batch(m.spinner.Tick, m.runUnscoredRescoreCmd())
+				return m, tea.Batch(m.spinner.Tick, m.runUnscoredRescoreCmd(ctx))
 			}
 		case "r":
 			if !m.scanning {
+				ctx, cancel := context.WithCancel(context.Background())
+				m.scanCancel = cancel
 				m.scanning = true
 				m.toast = i18n.T("Scan started...", "Tarama başlatıldı...")
-				return m, tea.Batch(m.spinner.Tick, m.runScanCmd())
+				return m, tea.Batch(m.spinner.Tick, m.runScanCmd(ctx))
 			}
 		}
 	}

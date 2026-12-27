@@ -332,8 +332,13 @@ func (f *FallbackScorer) tripOnError(t config.FallbackTarget, err error) {
 		switch {
 		case httpErr.StatusCode == http.StatusUnauthorized ||
 			(httpErr.StatusCode == http.StatusForbidden && (strings.Contains(bodyLower, "api_key_invalid") || strings.Contains(bodyLower, "invalid api key") || strings.Contains(bodyLower, "permission"))):
-			// Invalid key -> trip across ALL models for this provider.
-			if t.APIKey != "" {
+			// Model-scoped HTTP 403 permission error should trip only this model, not the entire API key.
+			isModelScoped := httpErr.StatusCode == http.StatusForbidden &&
+				(strings.Contains(bodyLower, "model") || (t.Model != "" && strings.Contains(bodyLower, strings.ToLower(t.Model))))
+			if isModelScoped {
+				f.trippedModel[t.Provider+"|"+t.Model] = fmt.Sprintf(i18n.T("HTTP %d model permission denied", "HTTP %d model erişim izni yok"), httpErr.StatusCode)
+			} else if t.APIKey != "" {
+				// Invalid key -> trip across ALL models for this provider.
 				f.trippedKey[t.Provider+"|"+t.APIKey] = fmt.Sprintf(i18n.T("HTTP %d invalid key", "HTTP %d geçersiz anahtar"), httpErr.StatusCode)
 			} else {
 				f.trippedTarget[targetKey(t)] = fmt.Sprintf("HTTP %d", httpErr.StatusCode)

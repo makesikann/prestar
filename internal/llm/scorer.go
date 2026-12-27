@@ -175,15 +175,29 @@ func ParseMultiScoreJSON(raw string, expected []ScoreInput) (map[string]ScoreRes
 	}
 
 	out := make(map[string]ScoreResult, len(items))
+	unmatched := make([]int, 0)
 	for i, item := range items {
 		norm := normalizeResult(item)
 		keyLower := strings.ToLower(norm.FullName)
 		if exact, ok := canonical[keyLower]; ok {
 			norm.FullName = exact
 			out[exact] = norm
-		} else if len(items) == len(expected) && i < len(expected) {
-			// Model full_name büyük/küçük harfini veya önekini bozduysa konumsal fallback uygula
+		} else {
+			unmatched = append(unmatched, i)
+		}
+	}
+
+	// Only apply positional fallback in a second pass for unmatched items when the slot is not already filled.
+	if len(items) == len(expected) {
+		for _, i := range unmatched {
+			if i >= len(expected) {
+				continue
+			}
 			exactName := expected[i].FullName
+			if _, exists := out[exactName]; exists {
+				continue
+			}
+			norm := normalizeResult(items[i])
 			norm.FullName = exactName
 			out[exactName] = norm
 		}

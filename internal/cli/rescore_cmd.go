@@ -3,7 +3,9 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os/signal"
 	"sort"
+	"syscall"
 
 	"github.com/makesikann/prestar/internal/github"
 	"github.com/makesikann/prestar/internal/i18n"
@@ -34,7 +36,10 @@ func newRescoreCmd() *cobra.Command {
 			}
 			ghClient := github.NewClient(cfg.EffectiveGitHubToken())
 
-			rep, err := scanner.Rescore(context.Background(), cfg, st, ghClient, scorer, scanner.RescoreOptions{
+			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+			defer stop()
+
+			rep, err := scanner.Rescore(ctx, cfg, st, ghClient, scorer, scanner.RescoreOptions{
 				RadarName:        radarName,
 				Limit:            limit,
 				IncludeDismissed: includeDismissed,
@@ -56,6 +61,12 @@ func newRescoreCmd() *cobra.Command {
 			}
 			fmt.Printf(i18n.T("  LLM Requests (RPD): %d%s | READMEs fetched from GitHub: %d\n", "  Harcanan LLM İsteği (RPD): %d%s | GitHub'dan Tamamlanan README: %d\n"),
 				rep.LLMRequests, fbInfo, rep.ReadmesFetched)
+			if rep.FirstError != "" {
+				fmt.Printf(i18n.T("  First error: %s\n", "  İlk hata: %s\n"), rep.FirstError)
+			}
+			if rep.DBErrors > 0 {
+				fmt.Printf(i18n.T("  Database write errors: %d\n", "  Veritabanı yazma hatası: %d\n"), rep.DBErrors)
+			}
 
 			if len(rep.ScoreHistogram) > 0 {
 				var scores []int

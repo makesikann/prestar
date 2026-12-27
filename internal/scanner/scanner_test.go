@@ -297,3 +297,76 @@ func TestZeroLossUnscoredSaveAndRescoreUnscoredOnly(t *testing.T) {
 		t.Fatalf("expected exactly 1 unscored repo rescored, got %+v (calls=%d)", resRep, goodScorer.calls)
 	}
 }
+
+func TestBudgetTrimmedCandidatesSavedUnscoredAndFirstError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{
+			"data": {
+				"rateLimit": {"cost": 1, "remaining": 4990, "resetAt": "2026-12-27T12:00:00Z"},
+				"search": {
+					"repositoryCount": 2,
+					"nodes": [
+						{
+							"databaseId": 601,
+							"nameWithOwner": "org/fast-one",
+							"url": "https://github.com/org/fast-one",
+							"description": "Fast repo",
+							"stargazerCount": 100,
+							"forkCount": 5,
+							"createdAt": "2026-12-20T00:00:00Z",
+							"pushedAt": "2026-12-27T10:00:00Z",
+							"primaryLanguage": {"name": "Go"},
+							"licenseInfo": {"spdxId": "MIT"},
+							"workflows": {"entries": [{"name": "ci.yml"}]},
+							"readmeMD": {"text": "` + strings.Repeat("Fast repo README content for testing. ", 12) + `", "isBinary": false}
+						},
+						{
+							"databaseId": 602,
+							"nameWithOwner": "org/trimmed-two",
+							"url": "https://github.com/org/trimmed-two",
+							"description": "Trimmed by MaxReposPerScan",
+							"stargazerCount": 20,
+							"forkCount": 2,
+							"createdAt": "2026-12-20T00:00:00Z",
+							"pushedAt": "2026-12-27T10:00:00Z",
+							"primaryLanguage": {"name": "Rust"},
+							"licenseInfo": {"spdxId": "MIT"},
+							"workflows": {"entries": [{"name": "ci.yml"}]},
+							"readmeMD": {"text": "` + strings.Repeat("Trimmed repo README content for testing. ", 12) + `", "isBinary": false}
+						}
+					]
+				}
+			}
+		}`))
+	}))
+	defer srv.Close()
+
+	cfg := config.DefaultConfig()
+	cfg.LLM.MaxReposPerScan = 1
+	cfg.LLM.SaveUnscoredOnFailure = true
+
+	st, err := store.Open(filepath.Join(t.TempDir(), "prestar.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	gh := github.NewClient("tok")
+	gh.Endpoint = srv.URL
+
+	now := time.Now().UTC()
+	rep, err := Run(context.Background(), cfg, st, gh, alwaysFailScorer{}, ScanOptions{RadarName: "systems-infra", Now: now})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if rep.SkippedByBudget != 1 || rep.SavedUnscored != 2 {
+		t.Fatalf("expected SkippedByBudget=1 and SavedUnscored=2 (1 trimmed + 1 failed), got %+v", rep)
+	}
+	if rep.FirstError == "" {
+		t.Fatalf("expected FirstError populated when LLM fails")
+	}
+	trimmed, _ := st.GetRepo(context.Background(), "org/trimmed-two")
+	if trimmed == nil || trimmed.ScoredAt != nil {
+		t.Fatalf("expected org/trimmed-two saved unscored in SQLite, got %+v", trimmed)
+	}
+}

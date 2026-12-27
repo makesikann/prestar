@@ -3,8 +3,8 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
+	"time"
 )
 
 func TestDefaultConfigAndPresets(t *testing.T) {
@@ -296,13 +296,13 @@ func TestEffectiveGitHubTokenGHCLIFallback(t *testing.T) {
 	t.Setenv("GH_TOKEN", "")
 
 	origLookup := ghTokenLookup
-	ghTokenOnce = sync.Once{}
-	ghTokenCached = ""
+	origTTL := ghTokenRetryTTL
+	resetGHTokenCache()
 	ghTokenLookup = func() string { return "gho_from_cli_test_1234" }
 	t.Cleanup(func() {
 		ghTokenLookup = origLookup
-		ghTokenOnce = sync.Once{}
-		ghTokenCached = ""
+		ghTokenRetryTTL = origTTL
+		resetGHTokenCache()
 	})
 
 	cfg := DefaultConfig()
@@ -323,6 +323,25 @@ func TestEffectiveGitHubTokenGHCLIFallback(t *testing.T) {
 	}
 	if contains(string(raw), "gho_from_cli_test_1234") {
 		t.Fatalf("gh-cli token leaked into saved config.toml")
+	}
+
+	// Empty lookup must NOT stay cached forever; it should retry after ghTokenRetryTTL.
+	resetGHTokenCache()
+	ghTokenRetryTTL = 10 * time.Millisecond
+	calls := 0
+	ghTokenLookup = func() string {
+		calls++
+		if calls == 1 {
+			return ""
+		}
+		return "gho_after_login"
+	}
+	if got := cfg.EffectiveGitHubToken(); got != "" {
+		t.Fatalf("expected empty on first call, got %q", got)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if got := cfg.EffectiveGitHubToken(); got != "gho_after_login" {
+		t.Fatalf("expected retry to pick up gh token after TTL, got %q", got)
 	}
 }
 

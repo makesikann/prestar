@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/makesikann/prestar/internal/config"
 	"github.com/makesikann/prestar/internal/github"
 	"github.com/makesikann/prestar/internal/i18n"
 	"github.com/makesikann/prestar/internal/llm"
@@ -41,18 +42,16 @@ func newWatchCmd() *cobra.Command {
 				radarName = args[0]
 			}
 
-			ghClient := github.NewClient(cfg.EffectiveGitHubToken())
-			if strings.TrimSpace(ghClient.Token) == "" {
+			initGH := github.NewClient(cfg.EffectiveGitHubToken())
+			if strings.TrimSpace(initGH.Token) == "" {
 				return errors.New(i18n.T(
 					"GitHub token not found: run 'gh auth login', set GITHUB_TOKEN, or run 'prestar config set github-token <TOKEN>'",
 					"GitHub token bulunamadı: 'gh auth login' çalıştırın, GITHUB_TOKEN ayarlayın veya 'prestar config set github-token <TOKEN>' komutunu kullanın",
 				))
 			}
-			scorer, autoNoLLM, err := llm.NewScorerOrNoop(cfg, noLLM)
-			if err != nil {
+			if _, autoNoLLM, err := llm.NewScorerOrNoop(cfg, noLLM); err != nil {
 				return err
-			}
-			if autoNoLLM {
+			} else if autoNoLLM {
 				fmt.Println(i18n.T(
 					"Signal & velocity mode active (no API key needed). Optionally run 'prestar config' to add AI summaries and scoring.",
 					"Sinyal ve ivme modu aktif (API anahtarı gerekmez). İsterseniz 'prestar config' ile AI özet ve puanlama ekleyebilirsiniz.",
@@ -62,17 +61,43 @@ func newWatchCmd() *cobra.Command {
 			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 			defer stop()
 
+			firstRun := true
 			runOnce := func() {
+				curCfg := cfg
+				if !firstRun {
+					if reloaded, _, _, err := config.Load(flagConfigPath); err == nil {
+						curCfg = reloaded
+						i18n.ApplyFromConfig(curCfg.Language)
+					} else {
+						fmt.Printf(i18n.T("[%s] Config reload error (using previous config): %v\n", "[%s] Config yenileme hatası (önceki config kullanılıyor): %v\n"), time.Now().Format("15:04:05"), err)
+					}
+				}
+				firstRun = false
+
+				curGH := github.NewClient(curCfg.EffectiveGitHubToken())
+				if strings.TrimSpace(curGH.Token) == "" {
+					fmt.Printf(i18n.T("[%s] Scan skipped: GitHub token not found.\n", "[%s] Tarama atlandı: GitHub token bulunamadı.\n"), time.Now().Format("15:04:05"))
+					return
+				}
+				curScorer, curAutoNoLLM, err := llm.NewScorerOrNoop(curCfg, noLLM)
+				if err != nil {
+					fmt.Printf(i18n.T("[%s] Scorer init error: %v\n", "[%s] Puanlayıcı başlatma hatası: %v\n"), time.Now().Format("15:04:05"), err)
+					return
+				}
+
 				fmt.Printf(i18n.T("[%s] Starting scan...\n", "[%s] Tarama başlatılıyor...\n"), time.Now().Format("15:04:05"))
-				rep, err := scanner.Run(ctx, cfg, st, ghClient, scorer, scanner.ScanOptions{
+				rep, err := scanner.Run(ctx, curCfg, st, curGH, curScorer, scanner.ScanOptions{
 					RadarName: radarName,
-					NoLLM:     noLLM || autoNoLLM,
+					NoLLM:     noLLM || curAutoNoLLM,
 				})
 				if err != nil {
 					fmt.Printf(i18n.T("Scan error: %v\n", "Tarama hatası: %v\n"), err)
 					return
 				}
 				fmt.Printf(i18n.T("[%s] Completed: %d new qualified candidates.\n", "[%s] Tamamlandı: %d yeni nitelikli aday.\n"), time.Now().Format("15:04:05"), len(rep.NewQualified))
+				if rep.FirstError != "" {
+					fmt.Printf(i18n.T("  First error: %s\n", "  İlk hata: %s\n"), rep.FirstError)
+				}
 			}
 
 			runOnce()
