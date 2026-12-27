@@ -126,4 +126,47 @@ func TestExploreModelTriageAndFilters(t *testing.T) {
 	if v := m.View(); v == "" {
 		t.Fatalf("expected non-empty view")
 	}
+
+	// Press 'c' to open embedded Settings Studio and 'esc' to return live!
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	m = next.(ExploreModel)
+	if !m.inSettings {
+		t.Fatalf("expected m.inSettings=true after pressing 'c'")
+	}
+	if sv := m.View(); sv == "" {
+		t.Fatalf("expected settings view to render")
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = next.(ExploreModel)
+	if m.inSettings {
+		t.Fatalf("expected Esc to exit embedded settings back to ExploreModel")
+	}
+}
+
+func TestSettingsModelTabsAndAutoSave(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+	cfg := config.DefaultConfig()
+	sm := NewSettingsModel(cfgPath, cfg, false)
+
+	// Tab 0: adjust batch_size right arrow (8 -> 9) and verify auto-save to disk
+	next, _ := sm.Update(tea.KeyMsg{Type: tea.KeyDown}) // language
+	sm = next.(SettingsModel)
+	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyDown}) // batch_size
+	sm = next.(SettingsModel)
+	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRight})
+	sm = next.(SettingsModel)
+
+	loaded, _, exists, err := config.Load(cfgPath)
+	if err != nil || !exists || loaded.LLM.BatchSize != 9 {
+		t.Fatalf("expected auto-saved batch_size=9 on disk, got exists=%v err=%v cfg=%+v", exists, err, loaded)
+	}
+
+	// Render all 4 tabs cleanly without panic
+	for tabKey := '1'; tabKey <= '4'; tabKey++ {
+		next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{tabKey}})
+		sm = next.(SettingsModel)
+		if v := sm.View(); v == "" {
+			t.Fatalf("tab %c rendered empty view", tabKey)
+		}
+	}
 }

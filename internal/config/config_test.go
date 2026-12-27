@@ -11,8 +11,8 @@ func TestDefaultConfigAndPresets(t *testing.T) {
 	if cfg.Language != "turkish" {
 		t.Fatalf("expected default language turkish, got %q", cfg.Language)
 	}
-	if cfg.LLM.Provider != "gemini" {
-		t.Fatalf("expected default provider gemini, got %q", cfg.LLM.Provider)
+	if cfg.LLM.Provider != "gemini" || cfg.LLM.Model != "gemini-3.5-flash-lite" {
+		t.Fatalf("expected default gemini/gemini-3.5-flash-lite, got %q/%q", cfg.LLM.Provider, cfg.LLM.Model)
 	}
 	if !cfg.Defaults.RequireLicense || !cfg.Defaults.RequireCIOrRelease {
 		t.Fatalf("expected strict pre-LLM defaults to be enabled")
@@ -180,6 +180,37 @@ func TestSetValueSelectRadarsAndOverrides(t *testing.T) {
 	}
 	if _, ok := cfg.Radars["my-custom"]; !ok {
 		t.Fatalf("custom radar should be preserved")
+	}
+}
+
+func TestBuildFallbackChainQualityFirstMatrix(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.LLM.Provider = "gemini"
+	cfg.LLM.FallbackProviders = []string{"groq", "openai"} // exclude ollama for deterministic cloud test
+	cfg.LLM.GeminiModels = []string{"gemini-3.5-flash-lite", "gemini-3.1-flash-lite"}
+	cfg.LLM.Model = "gemini-3.5-flash-lite"
+	cfg.LLM.GroqModels = []string{"llama-3.3-70b-versatile"}
+
+	_, _ = cfg.AddAPIKey("gemini", "gem-key-111111111")
+	_, _ = cfg.AddAPIKey("gemini", "gem-key-222222222")
+	_, _ = cfg.AddAPIKey("groq", "groq-key-111111111")
+	// openai has 0 keys -> must be skipped automatically!
+
+	chain := cfg.BuildFallbackChain()
+	if len(chain) != 5 {
+		t.Fatalf("expected 5 targets (2 gemini models x 2 keys + 1 groq), got %d: %+v", len(chain), chain)
+	}
+	wantLabels := []string{
+		"gemini/gemini-3.5-flash-lite#1",
+		"gemini/gemini-3.5-flash-lite#2",
+		"gemini/gemini-3.1-flash-lite#1",
+		"gemini/gemini-3.1-flash-lite#2",
+		"groq/llama-3.3-70b-versatile#1",
+	}
+	for i, want := range wantLabels {
+		if got := chain[i].Label(); got != want {
+			t.Fatalf("step %d: expected %q, got %q", i, want, got)
+		}
 	}
 }
 

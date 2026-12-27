@@ -58,10 +58,18 @@ type scanFinishedMsg struct {
 	err    error
 }
 
+type rescoreFinishedMsg struct {
+	report *scanner.RescoreReport
+	err    error
+}
+
 // ExploreModel is the split-pane Bubble Tea TUI for reviewing and triaging repos.
 type ExploreModel struct {
+	cfgPath     string
 	cfg         *config.Config
 	store       *store.Store
+	inSettings  bool
+	settings    SettingsModel
 	allRepos    []store.Repo
 	repos       []store.Repo
 	cursor      int
@@ -82,6 +90,11 @@ type ExploreModel struct {
 
 // NewExploreModel creates a new split-pane ExploreModel.
 func NewExploreModel(cfg *config.Config, st *store.Store) ExploreModel {
+	return NewExploreModelWithPath("", cfg, st)
+}
+
+// NewExploreModelWithPath creates a split-pane ExploreModel bound to configPath for live 'c' settings editing.
+func NewExploreModelWithPath(cfgPath string, cfg *config.Config, st *store.Store) ExploreModel {
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 
@@ -90,6 +103,26 @@ func NewExploreModel(cfg *config.Config, st *store.Store) ExploreModel {
 	ti.CharLimit = 64
 	ti.Width = 34
 
+	radars := collectRadarList(cfg, st)
+	initMin := 7
+	if cfg != nil && cfg.Defaults.MinScore > 0 {
+		initMin = cfg.Defaults.MinScore
+	}
+
+	return ExploreModel{
+		cfgPath:     cfgPath,
+		cfg:         cfg,
+		store:       st,
+		radarNames:  radars,
+		minScore:    initMin,
+		searchInput: ti,
+		spinner:     sp,
+		width:       120,
+		height:      32,
+	}
+}
+
+func collectRadarList(cfg *config.Config, st *store.Store) []string {
 	seenRadars := make(map[string]struct{})
 	if cfg != nil {
 		for name := range cfg.Radars {
@@ -108,23 +141,7 @@ func NewExploreModel(cfg *config.Config, st *store.Store) ExploreModel {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	radars := append([]string{""}, names...)
-
-	initMin := 7
-	if cfg != nil && cfg.Defaults.MinScore > 0 {
-		initMin = cfg.Defaults.MinScore
-	}
-
-	return ExploreModel{
-		cfg:         cfg,
-		store:       st,
-		radarNames:  radars,
-		minScore:    initMin,
-		searchInput: ti,
-		spinner:     sp,
-		width:       120,
-		height:      32,
-	}
+	return append([]string{""}, names...)
 }
 
 func (m ExploreModel) Init() tea.Cmd {
@@ -182,7 +199,43 @@ func (m ExploreModel) runScanCmd() tea.Cmd {
 	}
 }
 
+func (m ExploreModel) runUnscoredRescoreCmd() tea.Cmd {
+	return func() tea.Msg {
+		ghClient := github.NewClient(m.cfg.EffectiveGitHubToken())
+		scorer, err := llm.NewScorer(m.cfg, false)
+		if err != nil {
+			return rescoreFinishedMsg{err: err}
+		}
+		rep, err := scanner.Rescore(context.Background(), m.cfg, m.store, ghClient, scorer, scanner.RescoreOptions{
+			RadarName:    m.radarNames[m.radarIdx],
+			OnlyUnscored: true,
+		})
+		return rescoreFinishedMsg{report: rep, err: err}
+	}
+}
+
 func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.inSettings {
+		if ws, ok := msg.(tea.WindowSizeMsg); ok {
+			m.width = ws.Width
+			m.height = ws.Height
+		}
+		next, cmd := m.settings.Update(msg)
+		m.settings = next.(SettingsModel)
+		if m.settings.Done {
+			m.inSettings = false
+			m.cfg = m.settings.Config()
+			m.minScore = m.cfg.Defaults.MinScore
+			m.radarNames = collectRadarList(m.cfg, m.store)
+			if m.radarIdx >= len(m.radarNames) {
+				m.radarIdx = 0
+			}
+			m.toast = "Ayarlar güncellendi ve canlı uygulandı"
+			return m, m.loadReposCmd()
+		}
+		return m, cmd
+	}
+
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
@@ -207,7 +260,16 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.errMsg = ""
-		m.toast = fmt.Sprintf("Tarama tamamlandı: %d yeni nitelikli aday (RPD: %d)", len(msg.report.NewQualified), msg.report.LLMRequests)
+		m.toast = fmt.Sprintf("Tarama tamamlandı: %d yeni aday (RPD: %d)", len(msg.report.NewQualified), msg.report.LLMRequests)
+		return m, m.loadReposCmd()
+	case rescoreFinishedMsg:
+		m.scanning = false
+		if msg.err != nil {
+			m.errMsg = msg.err.Error()
+			return m, nil
+		}
+		m.errMsg = ""
+		m.toast = fmt.Sprintf("Puansız kayıtlar puanlandı: %d/%d repo (RPD: %d)", msg.report.Rescored, msg.report.TotalSelected, msg.report.LLMRequests)
 		return m, m.loadReposCmd()
 	case tea.KeyMsg:
 		if m.searching {
@@ -315,6 +377,18 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.toast = "Tarayıcıda açıldı: " + cur.FullName
 				}
 			}
+		case "c":
+			m.settings = NewSettingsModel(m.cfgPath, m.cfg, true)
+			m.settings.width = m.width
+			m.settings.height = m.height
+			m.inSettings = true
+			return m, nil
+		case "u":
+			if !m.scanning {
+				m.scanning = true
+				m.toast = "Sadece puansız ([--]) kayıtlar puanlanıyor..."
+				return m, tea.Batch(m.spinner.Tick, m.runUnscoredRescoreCmd())
+			}
 		case "r":
 			if !m.scanning {
 				m.scanning = true
@@ -327,6 +401,9 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m ExploreModel) View() string {
+	if m.inSettings {
+		return m.settings.View()
+	}
 	var b strings.Builder
 
 	var tabs []string
@@ -373,7 +450,7 @@ func (m ExploreModel) View() string {
 	} else if m.toast != "" {
 		b.WriteString(tuiToastStyle.Render(m.toast) + "\n")
 	}
-	b.WriteString(tuiDim.Render("↑/↓: gezin · o/Enter: aç · b: favori · x: gizle · /: ara · m: min-puan · Tab: sekme · f: radar · s: sırala · r: tara · q: çık"))
+	b.WriteString(tuiDim.Render("↑/↓: gezin · o: aç · b: favori · x: gizle · /: ara · m: baraj · f: radar · s: sırala · r: tara · u: puansızlar · c: ayarlar · q: çık"))
 	return b.String()
 }
 
@@ -511,7 +588,13 @@ func maxInt(a, b int) int {
 
 // RunExplore launches the interactive split-pane Bubble Tea TUI.
 func RunExplore(cfg *config.Config, st *store.Store) error {
-	p := tea.NewProgram(NewExploreModel(cfg, st), tea.WithAltScreen())
+	cfgPath, _, _ := config.ResolvePath("")
+	return RunExploreWithPath(cfgPath, cfg, st)
+}
+
+// RunExploreWithPath launches the interactive split-pane TUI bound to an explicit config.toml path.
+func RunExploreWithPath(cfgPath string, cfg *config.Config, st *store.Store) error {
+	p := tea.NewProgram(NewExploreModelWithPath(cfgPath, cfg, st), tea.WithAltScreen())
 	_, err := p.Run()
 	return err
 }

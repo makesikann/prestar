@@ -571,8 +571,8 @@ func (s *Store) UpdateReadmeExcerpt(ctx context.Context, fullName, excerpt strin
 	return nil
 }
 
-// ListReposForRescore returns stored non-dismissed repositories ordered by velocity for rescoring.
-func (s *Store) ListReposForRescore(ctx context.Context, radarName string, includeDismissed bool, limit int) ([]Repo, error) {
+// ListReposForRescore returns stored repositories ordered by velocity for rescoring.
+func (s *Store) ListReposForRescore(ctx context.Context, radarName string, includeDismissed bool, onlyUnscored bool, limit int) ([]Repo, error) {
 	var where []string
 	var args []any
 	if strings.TrimSpace(radarName) != "" {
@@ -582,6 +582,9 @@ func (s *Store) ListReposForRescore(ctx context.Context, radarName string, inclu
 	if !includeDismissed {
 		where = append(where, "status != ?")
 		args = append(args, StatusDismissed)
+	}
+	if onlyUnscored {
+		where = append(where, "scored_at IS NULL")
 	}
 	q := `
 SELECT full_name, github_id, url, description, language, license_spdx,

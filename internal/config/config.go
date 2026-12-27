@@ -23,20 +23,33 @@ type Config struct {
 	Radars      map[string]RadarConfig `toml:"radars"`
 }
 
-// LLMConfig configures the scoring provider, RPD batching, and concurrency.
+// LLMConfig configures the scoring provider, 3D fallback matrix, RPD batching, and concurrency.
 type LLMConfig struct {
-	Provider        string `toml:"provider"`
-	Model           string `toml:"model"`
-	Concurrency     int    `toml:"concurrency"`
-	BatchSize       int    `toml:"batch_size"`
-	MaxReposPerScan int    `toml:"max_repos_per_scan"`
-	RequestDelayMs  int    `toml:"request_delay_ms"`
-	GeminiAPIKey    string `toml:"gemini_api_key"`
-	OpenAIAPIKey    string `toml:"openai_api_key"`
-	OpenAIBaseURL   string `toml:"openai_base_url"`
-	GroqAPIKey      string `toml:"groq_api_key"`
-	AnthropicAPIKey string `toml:"anthropic_api_key"`
-	OllamaEndpoint  string `toml:"ollama_endpoint"`
+	Provider              string   `toml:"provider"`
+	FallbackProviders     []string `toml:"fallback_providers,omitempty"`
+	Model                 string   `toml:"model"`
+	Concurrency           int      `toml:"concurrency"`
+	BatchSize             int      `toml:"batch_size"`
+	MaxReposPerScan       int      `toml:"max_repos_per_scan"`
+	RequestDelayMs        int      `toml:"request_delay_ms"`
+	SaveUnscoredOnFailure bool     `toml:"save_unscored_on_failure"`
+
+	GeminiModels    []string `toml:"gemini_models,omitempty"`
+	GroqModels      []string `toml:"groq_models,omitempty"`
+	OpenAIModels    []string `toml:"openai_models,omitempty"`
+	AnthropicModels []string `toml:"anthropic_models,omitempty"`
+	OllamaModels    []string `toml:"ollama_models,omitempty"`
+
+	GeminiAPIKey     string   `toml:"gemini_api_key"`
+	GeminiAPIKeys    []string `toml:"gemini_api_keys,omitempty"`
+	OpenAIAPIKey     string   `toml:"openai_api_key"`
+	OpenAIAPIKeys    []string `toml:"openai_api_keys,omitempty"`
+	OpenAIBaseURL    string   `toml:"openai_base_url"`
+	GroqAPIKey       string   `toml:"groq_api_key"`
+	GroqAPIKeys      []string `toml:"groq_api_keys,omitempty"`
+	AnthropicAPIKey  string   `toml:"anthropic_api_key"`
+	AnthropicAPIKeys []string `toml:"anthropic_api_keys,omitempty"`
+	OllamaEndpoint   string   `toml:"ollama_endpoint"`
 }
 
 // DefaultsConfig defines global pre-LLM filter and scoring thresholds.
@@ -127,14 +140,21 @@ func baseDefaults() *Config {
 	return &Config{
 		Language: "turkish",
 		LLM: LLMConfig{
-			Provider:        "gemini",
-			Model:           "gemini-2.5-flash",
-			Concurrency:     2,
-			BatchSize:       8,
-			MaxReposPerScan: 48,
-			RequestDelayMs:  500,
-			OpenAIBaseURL:   "https://api.openai.com/v1",
-			OllamaEndpoint:  "http://localhost:11434/v1",
+			Provider:              "gemini",
+			FallbackProviders:     DefaultFallbackProviders(),
+			Model:                 "gemini-3.5-flash-lite",
+			Concurrency:           1,
+			BatchSize:             8,
+			MaxReposPerScan:       48,
+			RequestDelayMs:        1200,
+			SaveUnscoredOnFailure: true,
+			GeminiModels:          DefaultProviderModels("gemini"),
+			GroqModels:            DefaultProviderModels("groq"),
+			OpenAIModels:          DefaultProviderModels("openai"),
+			AnthropicModels:       DefaultProviderModels("anthropic"),
+			OllamaModels:          DefaultProviderModels("ollama"),
+			OpenAIBaseURL:         "https://api.openai.com/v1",
+			OllamaEndpoint:        "http://localhost:11434/v1",
 		},
 		Defaults: DefaultsConfig{
 			MinScore:           7,
@@ -307,32 +327,13 @@ func (c *Config) EffectiveDBPath() (string, error) {
 	return DefaultDBPath()
 }
 
-// EffectiveAPIKey resolves the API key for a provider (Env > Config).
+// EffectiveAPIKey resolves the primary API key for a provider (Env > Config).
 func (c *Config) EffectiveAPIKey(provider string) string {
-	switch strings.ToLower(strings.TrimSpace(provider)) {
-	case "gemini":
-		if v := strings.TrimSpace(os.Getenv("GEMINI_API_KEY")); v != "" {
-			return v
-		}
-		return strings.TrimSpace(c.LLM.GeminiAPIKey)
-	case "openai":
-		if v := strings.TrimSpace(os.Getenv("OPENAI_API_KEY")); v != "" {
-			return v
-		}
-		return strings.TrimSpace(c.LLM.OpenAIAPIKey)
-	case "groq":
-		if v := strings.TrimSpace(os.Getenv("GROQ_API_KEY")); v != "" {
-			return v
-		}
-		return strings.TrimSpace(c.LLM.GroqAPIKey)
-	case "anthropic":
-		if v := strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY")); v != "" {
-			return v
-		}
-		return strings.TrimSpace(c.LLM.AnthropicAPIKey)
-	default:
+	keys := c.EffectiveAPIKeys(provider)
+	if len(keys) == 0 {
 		return ""
 	}
+	return keys[0].Key
 }
 
 // EffectiveOllamaEndpoint resolves OLLAMA_ENDPOINT > config.llm.ollama_endpoint > default.
@@ -399,6 +400,44 @@ func (c *Config) SetValue(key, value string) error {
 			return fmt.Errorf("model cannot be empty")
 		}
 		c.LLM.Model = v
+		// Also promote this model to the front of the active provider's model chain.
+		curModels := c.EffectiveModels(c.LLM.Provider)
+		_ = c.SetProviderModels(c.LLM.Provider, append([]string{v}, curModels...))
+	case "fallback-providers", "fallback_providers":
+		if v == "" || strings.EqualFold(v, "none") {
+			c.LLM.FallbackProviders = []string{}
+		} else {
+			var list []string
+			for _, item := range strings.Split(v, ",") {
+				p := strings.ToLower(strings.TrimSpace(item))
+				if p == "" {
+					continue
+				}
+				switch p {
+				case "gemini", "openai", "groq", "ollama", "anthropic":
+					list = append(list, p)
+				default:
+					return fmt.Errorf("unsupported fallback provider %q", item)
+				}
+			}
+			c.LLM.FallbackProviders = dedupeStrings(list)
+		}
+	case "gemini-models", "gemini_models":
+		return c.SetProviderModels("gemini", strings.Split(v, ","))
+	case "groq-models", "groq_models":
+		return c.SetProviderModels("groq", strings.Split(v, ","))
+	case "openai-models", "openai_models":
+		return c.SetProviderModels("openai", strings.Split(v, ","))
+	case "anthropic-models", "anthropic_models":
+		return c.SetProviderModels("anthropic", strings.Split(v, ","))
+	case "ollama-models", "ollama_models":
+		return c.SetProviderModels("ollama", strings.Split(v, ","))
+	case "save-unscored-on-failure", "save_unscored_on_failure":
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("save-unscored-on-failure must be true or false")
+		}
+		c.LLM.SaveUnscoredOnFailure = b
 	case "concurrency":
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 32 {

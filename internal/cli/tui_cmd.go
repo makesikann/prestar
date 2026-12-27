@@ -14,12 +14,12 @@ func newTUICmd() *cobra.Command {
 		Use:   "tui",
 		Short: "İnteraktif Bubble Tea repo inceleme ekranını açar",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, st, err := loadRuntime()
+			cfg, cfgPath, st, err := loadRuntime()
 			if err != nil {
 				return err
 			}
 			defer func() { _ = st.Close() }()
-			return tui.RunExplore(cfg, st)
+			return tui.RunExploreWithPath(cfgPath, cfg, st)
 		},
 	}
 }

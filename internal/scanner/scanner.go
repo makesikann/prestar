@@ -32,6 +32,7 @@ type RadarReport struct {
 	Qualified       int
 	NoiseCount      int
 	ScoreErrors     int
+	SavedUnscored   int
 	SkippedByBudget int
 	RateLimit       github.RateLimit
 }
@@ -41,7 +42,9 @@ type ScanReport struct {
 	Radars          []RadarReport
 	NewQualified    []store.Repo
 	LLMRequests     int
+	SavedUnscored   int
 	SkippedByBudget int
+	FallbackSummary string
 	Duration        time.Duration
 }
 
@@ -50,6 +53,7 @@ type RescoreOptions struct {
 	RadarName        string
 	Limit            int
 	IncludeDismissed bool
+	OnlyUnscored     bool
 	OnProgress       func(msg string)
 }
 
@@ -62,6 +66,7 @@ type RescoreReport struct {
 	NoiseCount      int
 	Errors          int
 	LLMRequests     int
+	FallbackSummary string
 	ScoreHistogram  map[int]int
 	Duration        time.Duration
 }
@@ -302,12 +307,50 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 			RequestDelay: time.Duration(cfg.LLM.RequestDelayMs) * time.Millisecond,
 		}, inputs)
 		report.LLMRequests = rpdCalls
+		if fs, ok := scorer.(*llm.FallbackScorer); ok {
+			report.FallbackSummary = fs.Stats().SummaryLine()
+		}
 
 		for i, br := range results {
 			item := globalQueue[i]
 			rr := &report.Radars[item.radarIdx]
 			if br.Err != nil {
 				rr.ScoreErrors++
+				// Zero-data-loss final fallback: save brand-new discoveries unscored ([--]) so nothing is lost.
+				if cfg.LLM.SaveUnscoredOnFailure && !item.isUpgrade {
+					unscoredRepo := &store.Repo{
+						FullName:         item.candidate.FullName,
+						GitHubID:         item.candidate.GitHubID,
+						URL:              item.candidate.URL,
+						Description:      item.candidate.Description,
+						Language:         item.candidate.Language,
+						LicenseSPDX:      item.candidate.LicenseSPDX,
+						HasCI:            item.candidate.HasCI,
+						HasRelease:       item.candidate.HasRelease,
+						Stars:            item.candidate.Stars,
+						Forks:            item.candidate.Forks,
+						OpenIssues:       item.candidate.OpenIssues,
+						GoodFirstIssues:  item.candidate.GoodFirstIssues,
+						HelpWantedIssues: item.candidate.HelpWantedIssues,
+						Topics:           item.candidate.Topics,
+						ReadmeExcerpt:    item.cleanedReadme,
+						RepoCreatedAt:    item.candidate.CreatedAt,
+						RepoPushedAt:     item.candidate.PushedAt,
+						RadarName:        item.radarName,
+						Status:           store.StatusNew,
+						VelocityPerDay:   item.initVel,
+						VelocitySource:   item.initVelSrc,
+						FirstSeenAt:      now,
+						LastSeenAt:       now,
+						ScoredAt:         nil,
+					}
+					unscoredRepo.RankScore = rank.ComputeRank(0, unscoredRepo.VelocityPerDay)
+					if saveErr := st.SaveNewRepo(ctx, unscoredRepo); saveErr == nil {
+						rr.SavedUnscored++
+						report.SavedUnscored++
+						report.NewQualified = append(report.NewQualified, *unscoredRepo)
+					}
+				}
 				continue
 			}
 			rr.NewlyScored++
@@ -387,7 +430,7 @@ func Rescore(ctx context.Context, cfg *config.Config, st *store.Store, ghClient 
 	}
 
 	start := time.Now()
-	repos, err := st.ListReposForRescore(ctx, opts.RadarName, opts.IncludeDismissed, opts.Limit)
+	repos, err := st.ListReposForRescore(ctx, opts.RadarName, opts.IncludeDismissed, opts.OnlyUnscored, opts.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -473,6 +516,9 @@ func Rescore(ctx context.Context, cfg *config.Config, st *store.Store, ghClient 
 		RequestDelay: time.Duration(cfg.LLM.RequestDelayMs) * time.Millisecond,
 	}, inputs)
 	rep.LLMRequests = rpdCalls
+	if fs, ok := scorer.(*llm.FallbackScorer); ok {
+		rep.FallbackSummary = fs.Stats().SummaryLine()
+	}
 
 	now := time.Now().UTC()
 	for i, br := range results {

@@ -15,10 +15,11 @@ func newRescoreCmd() *cobra.Command {
 	var radarName string
 	var limit int
 	var includeDismissed bool
+	var unscoredOnly bool
 
 	cmd := &cobra.Command{
 		Use:   "rescore",
-		Short: "Kayıtlı repoları güncel acımasız rubrik ve 8'li RPD-dostu paketlerle yeniden puanlar",
+		Short: "Kayıtlı repoları güncel acımasız rubrik ve 3D fallback zinciriyle yeniden puanlar",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, st, err := loadRuntime()
 			if err != nil {
@@ -36,6 +37,7 @@ func newRescoreCmd() *cobra.Command {
 				RadarName:        radarName,
 				Limit:            limit,
 				IncludeDismissed: includeDismissed,
+				OnlyUnscored:     unscoredOnly,
 				OnProgress: func(msg string) {
 					fmt.Println(msg)
 				},
@@ -47,8 +49,12 @@ func newRescoreCmd() *cobra.Command {
 			fmt.Printf("\nRescore tamamlandı (%s):\n", rep.Duration.Round(10000000))
 			fmt.Printf("  Seçilen: %d | Yeniden Puanlanan: %d | Nitelikli (>=%d): %d | Çöp (is_noise): %d | Hata: %d\n",
 				rep.TotalSelected, rep.Rescored, cfg.Defaults.MinScore, rep.Qualified, rep.NoiseCount, rep.Errors)
-			fmt.Printf("  Harcanan LLM İsteği (RPD): %d | GitHub'dan Tamamlanan README: %d\n",
-				rep.LLMRequests, rep.ReadmesFetched)
+			fbInfo := ""
+			if rep.FallbackSummary != "" {
+				fbInfo = " [" + rep.FallbackSummary + "]"
+			}
+			fmt.Printf("  Harcanan LLM İsteği (RPD): %d%s | GitHub'dan Tamamlanan README: %d\n",
+				rep.LLMRequests, fbInfo, rep.ReadmesFetched)
 
 			if len(rep.ScoreHistogram) > 0 {
 				var scores []int
@@ -72,5 +78,6 @@ func newRescoreCmd() *cobra.Command {
 	cmd.Flags().StringVar(&radarName, "radar", "", "Sadece belirtilen radarın kayıtlarını yeniden puanla")
 	cmd.Flags().IntVar(&limit, "limit", 0, "Maksimum yeniden puanlanacak repo sayısı (0 = tümü, en hızlı büyüyenler önce)")
 	cmd.Flags().BoolVar(&includeDismissed, "include-dismissed", false, "Gizlenmiş (dismissed) kayıtları da dahil et")
+	cmd.Flags().BoolVarP(&unscoredOnly, "unscored-only", "u", false, "Sadece puansız ([--] / no-llm) kalan kayıtları puanla")
 	return cmd
 }

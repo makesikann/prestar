@@ -210,3 +210,90 @@ func TestRescorePreservesBookmarkAndBatchesRPD(t *testing.T) {
 		t.Fatalf("expected wrapper capped at 6, got %d", capped.LLMScore)
 	}
 }
+
+type alwaysFailScorer struct{}
+
+func (alwaysFailScorer) Name() string { return "fail" }
+func (alwaysFailScorer) Score(_ context.Context, _ llm.ScoreInput) (llm.ScoreResult, error) {
+	return llm.ScoreResult{}, &llm.HTTPStatusError{StatusCode: http.StatusTooManyRequests, Body: "RPD exhausted"}
+}
+
+func TestZeroLossUnscoredSaveAndRescoreUnscoredOnly(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"data": {
+				"rateLimit": {"cost": 1, "remaining": 4999, "resetAt": "2026-12-27T13:00:00Z"},
+				"search": {
+					"repositoryCount": 1,
+					"nodes": [{
+						"databaseId": 501,
+						"nameWithOwner": "org/saved-on-429",
+						"url": "https://github.com/org/saved-on-429",
+						"description": "Must survive total LLM outage",
+						"stargazerCount": 60,
+						"forkCount": 4,
+						"createdAt": "2026-12-20T00:00:00Z",
+						"pushedAt": "2026-12-27T10:00:00Z",
+						"primaryLanguage": {"name": "Rust"},
+						"licenseInfo": {"spdxId": "MIT"},
+						"workflows": {"entries": [{"name": "ci.yml"}]},
+						"readmeMD": {"text": "` + strings.Repeat("Zero loss architecture README text. ", 12) + `", "isBinary": false}
+					}]
+				}
+			}
+		}`))
+	}))
+	defer srv.Close()
+
+	cfg := config.DefaultConfig()
+	st, err := store.Open(filepath.Join(t.TempDir(), "prestar.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	// Pre-populate 1 already-scored repo so we verify OnlyUnscored=true ignores it.
+	now := time.Now().UTC()
+	if err := st.SaveNewRepo(context.Background(), &store.Repo{
+		FullName:      "org/already-scored",
+		GitHubID:      500,
+		URL:           "https://github.com/org/already-scored",
+		ReadmeExcerpt: "Already scored README",
+		RepoCreatedAt: now.Add(-48 * time.Hour),
+		RepoPushedAt:  now,
+		RadarName:     "systems-infra",
+		LLMScore:      8,
+		Status:        store.StatusNew,
+		FirstSeenAt:   now,
+		LastSeenAt:    now,
+		ScoredAt:      &now,
+	}); err != nil {
+		t.Fatalf("SaveNewRepo pre: %v", err)
+	}
+
+	gh := github.NewClient("tok")
+	gh.Endpoint = srv.URL
+
+	rep, err := Run(context.Background(), cfg, st, gh, alwaysFailScorer{}, ScanOptions{RadarName: "systems-infra", Now: now})
+	if err != nil {
+		t.Fatalf("Run on 429: %v", err)
+	}
+	if rep.SavedUnscored != 1 {
+		t.Fatalf("expected SavedUnscored=1, got %d", rep.SavedUnscored)
+	}
+	saved, _ := st.GetRepo(context.Background(), "org/saved-on-429")
+	if saved == nil || saved.ScoredAt != nil || saved.ReadmeExcerpt == "" {
+		t.Fatalf("expected unscored repo saved with cached ReadmeExcerpt, got %+v", saved)
+	}
+
+	// Now quota recovers: Rescore with OnlyUnscored=true must ONLY touch org/saved-on-429 (1 repo), NOT org/already-scored!
+	goodScorer := &countingScorer{}
+	resRep, err := Rescore(context.Background(), cfg, st, gh, goodScorer, RescoreOptions{OnlyUnscored: true})
+	if err != nil {
+		t.Fatalf("Rescore OnlyUnscored: %v", err)
+	}
+	if resRep.TotalSelected != 1 || resRep.Rescored != 1 || atomic.LoadInt32(&goodScorer.calls) != 1 {
+		t.Fatalf("expected exactly 1 unscored repo rescored, got %+v (calls=%d)", resRep, goodScorer.calls)
+	}
+}

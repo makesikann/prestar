@@ -56,12 +56,12 @@ func NewRootCmd() *cobra.Command {
 			if !isInteractiveTTY() {
 				return cmd.Help()
 			}
-			cfg, _, st, err := loadRuntime()
+			cfg, cfgPath, st, err := loadRuntime()
 			if err != nil {
 				return err
 			}
 			defer func() { _ = st.Close() }()
-			return tui.RunExplore(cfg, st)
+			return tui.RunExploreWithPath(cfgPath, cfg, st)
 		},
 	}
 

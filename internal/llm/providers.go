@@ -14,11 +14,21 @@ import (
 )
 
 var stockDefaults = map[string]string{
-	"gemini":    "gemini-2.5-flash",
+	"gemini":    "gemini-3.5-flash-lite",
 	"openai":    "gpt-4o-mini",
 	"groq":      "llama-3.3-70b-versatile",
 	"anthropic": "claude-3-5-haiku-latest",
 	"ollama":    "qwen2.5:7b",
+}
+
+// HTTPStatusError represents a non-2xx HTTP response from an LLM provider.
+type HTTPStatusError struct {
+	StatusCode int
+	Body       string
+}
+
+func (e *HTTPStatusError) Error() string {
+	return fmt.Sprintf("LLM HTTP %d: %s", e.StatusCode, e.Body)
 }
 
 // ResolveModel returns the configured model or the provider's stock default if empty
@@ -28,6 +38,12 @@ func ResolveModel(provider, configuredModel string) string {
 	m := strings.TrimSpace(configuredModel)
 	if m == "" {
 		return stockDefaults[p]
+	}
+	// Also treat legacy gemini-2.5-flash as a Gemini stock default when switching away from Gemini.
+	if p != "gemini" && m == "gemini-2.5-flash" {
+		if def, ok := stockDefaults[p]; ok {
+			return def
+		}
 	}
 	for otherP, otherDefault := range stockDefaults {
 		if otherP != p && m == otherDefault {
@@ -39,7 +55,7 @@ func ResolveModel(provider, configuredModel string) string {
 	return m
 }
 
-// NewScorer constructs the configured LLM Scorer (or NoopScorer when forceNoLLM is true).
+// NewScorer constructs a 3D FallbackScorer from Config (or NoopScorer when forceNoLLM is true).
 func NewScorer(cfg *config.Config, forceNoLLM bool) (Scorer, error) {
 	if forceNoLLM || cfg == nil {
 		return NoopScorer{}, nil
@@ -48,86 +64,61 @@ func NewScorer(cfg *config.Config, forceNoLLM bool) (Scorer, error) {
 	if provider == "" || provider == "none" {
 		return NoopScorer{}, nil
 	}
-
-	model := ResolveModel(provider, cfg.LLM.Model)
-	client := &http.Client{Timeout: 75 * time.Second}
-
 	switch provider {
-	case "gemini":
-		key := cfg.EffectiveAPIKey("gemini")
-		if key == "" {
-			return nil, fmt.Errorf("Gemini API anahtarı bulunamadı: GEMINI_API_KEY ayarlayın veya 'prestar config set api-key <KEY>' çalıştırın")
-		}
-		return &GeminiScorer{
-			APIKey:     key,
-			Model:      model,
-			BaseURL:    "https://generativelanguage.googleapis.com/v1beta",
-			HTTPClient: client,
-		}, nil
-	case "openai":
-		key := cfg.EffectiveAPIKey("openai")
-		if key == "" {
-			return nil, fmt.Errorf("OpenAI API anahtarı bulunamadı: OPENAI_API_KEY ayarlayın veya 'prestar config set openai-api-key <KEY>' çalıştırın")
-		}
-		baseURL := strings.TrimRight(strings.TrimSpace(cfg.LLM.OpenAIBaseURL), "/")
-		if baseURL == "" {
-			baseURL = "https://api.openai.com/v1"
-		}
-		return &OpenAICompatScorer{
-			ProviderName: "openai",
-			APIKey:       key,
-			Model:        model,
-			BaseURL:      baseURL,
-			HTTPClient:   client,
-		}, nil
-	case "groq":
-		key := cfg.EffectiveAPIKey("groq")
-		if key == "" {
-			return nil, fmt.Errorf("Groq API anahtarı bulunamadı: GROQ_API_KEY ayarlayın veya 'prestar config set groq-api-key <KEY>' çalıştırın")
-		}
-		return &OpenAICompatScorer{
-			ProviderName: "groq",
-			APIKey:       key,
-			Model:        model,
-			BaseURL:      "https://api.groq.com/openai/v1",
-			HTTPClient:   client,
-		}, nil
-	case "ollama":
-		endpoint := strings.TrimRight(cfg.EffectiveOllamaEndpoint(), "/")
-		return &OpenAICompatScorer{
-			ProviderName: "ollama",
-			APIKey:       "",
-			Model:        model,
-			BaseURL:      endpoint,
-			HTTPClient:   client,
-		}, nil
-	case "anthropic":
-		key := cfg.EffectiveAPIKey("anthropic")
-		if key == "" {
-			return nil, fmt.Errorf("Anthropic API anahtarı bulunamadı: ANTHROPIC_API_KEY ayarlayın veya 'prestar config set anthropic-api-key <KEY>' çalıştırın")
-		}
-		return &AnthropicScorer{
-			APIKey:     key,
-			Model:      model,
-			BaseURL:    "https://api.anthropic.com/v1",
-			HTTPClient: client,
-		}, nil
+	case "gemini", "openai", "groq", "ollama", "anthropic":
 	default:
 		return nil, fmt.Errorf("desteklenmeyen LLM sağlayıcısı: %q", provider)
 	}
+
+	chain := cfg.BuildFallbackChain()
+
+	// Filter out unreachable local Ollama if it is only a secondary fallback (saves wasted probe during scan).
+	var active []config.FallbackTarget
+	hasCloudTarget := false
+	for _, t := range chain {
+		if t.Provider != "ollama" {
+			hasCloudTarget = true
+			active = append(active, t)
+			continue
+		}
+		if provider == "ollama" || isOllamaReachable(t.BaseURL) {
+			active = append(active, t)
+		}
+	}
+
+	if len(active) == 0 && !hasCloudTarget {
+		return nil, fmt.Errorf("%s API anahtarı bulunamadı: 'prestar config' TUI ekranından veya 'prestar config add-key %s <KEY>' ile anahtar ekleyin", provider, provider)
+	}
+	return NewFallbackScorer(active), nil
 }
 
-// GeminiScorer calls Google Gemini generateContent with JSON responseMimeType.
+// GeminiScorer calls Google Gemini/Gemma generateContent on v1beta.
 type GeminiScorer struct {
 	APIKey     string
 	Model      string
 	BaseURL    string
 	HTTPClient *http.Client
+	FastFail   bool
 }
 
 func (g *GeminiScorer) Name() string { return "gemini" }
 
+func (g *GeminiScorer) isGemmaModel() bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(g.Model)), "gemma-")
+}
+
+func trimForGemma16K(in ScoreInput) ScoreInput {
+	const gemmaMaxReadmeRunes = 900
+	if runes := []rune(in.CleanedReadme); len(runes) > gemmaMaxReadmeRunes {
+		in.CleanedReadme = string(runes[:gemmaMaxReadmeRunes]) + "\n...[16k-tpm-trimmed]"
+	}
+	return in
+}
+
 func (g *GeminiScorer) Score(ctx context.Context, in ScoreInput) (ScoreResult, error) {
+	if g.isGemmaModel() {
+		in = trimForGemma16K(in)
+	}
 	text, err := g.complete(ctx, buildSystemPrompt(in.SummaryLang), buildUserPrompt(in))
 	if err != nil {
 		return ScoreResult{}, err
@@ -146,32 +137,55 @@ func (g *GeminiScorer) ScoreMulti(ctx context.Context, inputs []ScoreInput) (map
 		}
 		return map[string]ScoreResult{inputs[0].FullName: res}, nil
 	}
-	text, err := g.complete(ctx, buildBatchSystemPrompt(inputs[0].SummaryLang, len(inputs)), buildBatchUserPrompt(inputs))
+	prepared := inputs
+	if g.isGemmaModel() {
+		prepared = make([]ScoreInput, len(inputs))
+		for i, in := range inputs {
+			prepared[i] = trimForGemma16K(in)
+		}
+	}
+	text, err := g.complete(ctx, buildBatchSystemPrompt(prepared[0].SummaryLang, len(prepared)), buildBatchUserPrompt(prepared))
 	if err != nil {
 		return nil, err
 	}
-	return ParseMultiScoreJSON(text, inputs)
+	return ParseMultiScoreJSON(text, prepared)
 }
 
 func (g *GeminiScorer) complete(ctx context.Context, sysPrompt, userPrompt string) (string, error) {
 	url := fmt.Sprintf("%s/models/%s:generateContent?key=%s", strings.TrimRight(g.BaseURL, "/"), g.Model, g.APIKey)
-	body := map[string]any{
-		"systemInstruction": map[string]any{
-			"parts": []map[string]string{{"text": sysPrompt}},
-		},
-		"contents": []map[string]any{
-			{
-				"role":  "user",
-				"parts": []map[string]string{{"text": userPrompt}},
+	var body map[string]any
+	if g.isGemmaModel() {
+		// Gemma models on v1beta work best with instructions embedded in user content and without responseMimeType.
+		body = map[string]any{
+			"contents": []map[string]any{
+				{
+					"role":  "user",
+					"parts": []map[string]string{{"text": sysPrompt + "\n\n" + userPrompt}},
+				},
 			},
-		},
-		"generationConfig": map[string]any{
-			"temperature":      0.15,
-			"responseMimeType": "application/json",
-		},
+			"generationConfig": map[string]any{
+				"temperature": 0.15,
+			},
+		}
+	} else {
+		body = map[string]any{
+			"systemInstruction": map[string]any{
+				"parts": []map[string]string{{"text": sysPrompt}},
+			},
+			"contents": []map[string]any{
+				{
+					"role":  "user",
+					"parts": []map[string]string{{"text": userPrompt}},
+				},
+			},
+			"generationConfig": map[string]any{
+				"temperature":      0.15,
+				"responseMimeType": "application/json",
+			},
+		}
 	}
 
-	raw, err := postJSONWithRetry(ctx, g.HTTPClient, url, nil, body)
+	raw, err := postJSONWithRetry(ctx, g.HTTPClient, url, nil, body, g.FastFail)
 	if err != nil {
 		return "", err
 	}
@@ -201,6 +215,7 @@ type OpenAICompatScorer struct {
 	Model        string
 	BaseURL      string
 	HTTPClient   *http.Client
+	FastFail     bool
 }
 
 func (o *OpenAICompatScorer) Name() string { return o.ProviderName }
@@ -247,7 +262,7 @@ func (o *OpenAICompatScorer) complete(ctx context.Context, sysPrompt, userPrompt
 		"response_format": map[string]string{"type": "json_object"},
 	}
 
-	raw, err := postJSONWithRetry(ctx, o.HTTPClient, url, headers, body)
+	raw, err := postJSONWithRetry(ctx, o.HTTPClient, url, headers, body, o.FastFail)
 	if err != nil {
 		return "", err
 	}
@@ -274,6 +289,7 @@ type AnthropicScorer struct {
 	Model      string
 	BaseURL    string
 	HTTPClient *http.Client
+	FastFail   bool
 }
 
 func (a *AnthropicScorer) Name() string { return "anthropic" }
@@ -320,7 +336,7 @@ func (a *AnthropicScorer) complete(ctx context.Context, sysPrompt, userPrompt st
 		},
 	}
 
-	raw, err := postJSONWithRetry(ctx, a.HTTPClient, url, headers, body)
+	raw, err := postJSONWithRetry(ctx, a.HTTPClient, url, headers, body, a.FastFail)
 	if err != nil {
 		return "", err
 	}
@@ -339,7 +355,7 @@ func (a *AnthropicScorer) complete(ctx context.Context, sysPrompt, userPrompt st
 	return resp.Content[0].Text, nil
 }
 
-func postJSONWithRetry(ctx context.Context, client *http.Client, url string, headers map[string]string, payload any) ([]byte, error) {
+func postJSONWithRetry(ctx context.Context, client *http.Client, url string, headers map[string]string, payload any, fastFail bool) ([]byte, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 75 * time.Second}
 	}
@@ -348,8 +364,14 @@ func postJSONWithRetry(ctx context.Context, client *http.Client, url string, hea
 		return nil, fmt.Errorf("marshal LLM request: %w", err)
 	}
 
+	maxAttempts := 3
+	if fastFail {
+		// In multi-target fallback chains, fail immediately on 429/401/403/404 so the circuit breaker switches instantly.
+		maxAttempts = 1
+	}
+
 	var lastErr error
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if attempt > 0 {
 			backoff := time.Duration(attempt*attempt) * 800 * time.Millisecond
 			select {
@@ -380,12 +402,16 @@ func postJSONWithRetry(ctx context.Context, client *http.Client, url string, hea
 			continue
 		}
 
+		statusErr := &HTTPStatusError{
+			StatusCode: resp.StatusCode,
+			Body:       strings.TrimSpace(string(raw)),
+		}
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
-			lastErr = fmt.Errorf("LLM temporary HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+			lastErr = statusErr
 			continue
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return nil, fmt.Errorf("LLM HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+			return nil, statusErr
 		}
 		return raw, nil
 	}

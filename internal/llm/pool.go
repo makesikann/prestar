@@ -125,5 +125,8 @@ func ScoreBatchWithOptions(ctx context.Context, scorer Scorer, opts BatchOptions
 		}()
 	}
 	wg.Wait()
+	if fs, ok := scorer.(*FallbackScorer); ok {
+		return results, fs.Stats().TotalAttempts
+	}
 	return results, int(atomic.LoadInt32(&rpdCalls))
 }

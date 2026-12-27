@@ -1,14 +1,16 @@
 # prestar
 
-**prestar**, henüz X veya Hacker News'e düşmemiş yüksek potansiyelli açık kaynak GitHub repolarını ve katkı (`good first issue`) adaylarını erken aşamada yakalayan, katı gürültü filtresinden geçiren, yıldız artış ivmesini (`★/gün`) izleyen ve ucuz LLM modelleriyle **RPD-dostu karşılaştırmalı paketler** halinde puanlayan **saf Go (`CGO_ENABLED=0`)** tabanlı CLI ve Bubble Tea TUI aracıdır.
+**prestar**, henüz X veya Hacker News'e düşmemiş yüksek potansiyelli açık kaynak GitHub repolarını ve katkı (`good first issue`) adaylarını erken aşamada yakalayan, katı gürültü filtresinden geçiren, yıldız artış ivmesini (`★/gün`) izleyen ve ucuz LLM modelleriyle **3 boyutlu (`Provider × Model × API Key`) fallback ve karşılaştırmalı paketler** halinde puanlayan **saf Go (`CGO_ENABLED=0`)** tabanlı CLI ve Bubble Tea TUI aracıdır.
 
-## Öne Çıkan Özellikler (v0.2)
+## Öne Çıkan Özellikler (v0.3)
 
 1. **6 Dengeli Teknik Dikey Radar:** Tek bir hype kategorisinin tüm listeyi boğmasını önlemek için `systems-infra`, `devtools-cli`, `web-selfhosted`, `security-net`, `early-ai` ve `oss-contrib` profilleriyle dengeli tarama yapar (`exclude_keywords` negatif filtresiyle AI-dışı kanalları saf tutar).
-2. **Sayfalı GitHub GraphQL:** 15'erli cursor sayfalama ve 5-boolean-operatör (`OR + NOT <= 5`) bütçe korumasıyla zaman aşımına düşmeden metadata, lisans, `.github/workflows` (CI/CD), release/tag, `good first issue` ve `README.md` verilerini toplar.
-3. **Maksimum Katı Go Filtresi (0 Token / 0 RPD):** LLM'e göndermeden önce lisansı olmayan (`NOASSERTION` dahil), CI veya release/tag içermeyen, negatif anahtar kelimeye takılan ve README'si 250 karakterin altında kalan repoları eler.
-4. **RPD-Dostu 8'li Karşılaştırmalı LLM Puanlama (~8x–10x RPD Tasarrufu):** Tek HTTP isteğinde 8 repoyu yan yana kıyaslayarak puanlar (`llm.batch_size = 8`, `max_repos_per_scan = 48`). Standart tekil servis/API MCP sarmalayıcılarına **maksimum 6 puan tavanı** uygular; `9` ve `10` puanı yalnızca gerçekten nadir mühendislik işlerine verir.
-5. **Çeşitlilik Dengeli Sıralama (`balanced`):** Her dikeyin en güçlü adaylarını adil biçimde vitrinde harmanlar; TUI'da `9–10` puanlı projeleri parlak altın/zümrüt rozetlerle anında öne çıkarır.
+2. **3 Boyutlu (`Provider × Model × API Key`) Fallback & Devre Kesici:**
+   - **Kalite Öncelikli Matris:** Bir model kota/429 hatası verdiğinde önce aynı modelde sıradaki API anahtarını dener, tüm anahtarlar dolunca aynı sağlayıcının yedek modeline (`gemini-3.5-flash-lite` `500 RPD` → `gemini-3.1-flash-lite` `500 RPD` → `3.8-flash` → `3.6-flash` → `gemma-4-31b-it` `14.4K RPD`) geçer, en son yedek sağlayıcıya (`groq` → `openai` → `anthropic` → `ollama`) devreder.
+   - **3 Seviyeli Devre Kesici (Circuit Breaker):** `401/403` hatalı anahtarı tüm modellerde, `404` modeli tüm anahtarlarda, `429` dolan kota hedefini ise o tur boyunca anında devre dışı bırakır.
+   - **Sıfır Veri Kaybı Son Halkası:** Tüm zincir tükense bile yakalanan repolar çöpe gitmez; puansız (`[--]`) olarak SQLite'a kaydedilir ve `prestar rescore --unscored-only` (veya TUI'da `u` tuşu) ile tamamlanır.
+3. **RPD-Dostu 8'li Karşılaştırmalı LLM Puanlama (~8x–10x RPD Tasarrufu):** Tek HTTP isteğinde 8 repoyu yan yana kıyaslayarak puanlar (`llm.batch_size = 8`). Standart tekil servis/API MCP sarmalayıcılarına **maksimum 6 puan tavanı** uygular; `9` ve `10` puanı yalnızca gerçekten nadir mühendislik işlerine verir.
+4. **4 Sekmeli Bubble Tea TUI Ayarlar & Fallback Stüdyosu:** Hem ana `prestar` ekranındayken **`c`** tuşuyla uygulamadan çıkmadan hem de `prestar config` komutuyla tüm LLM zincirini, API anahtar havuzlarını, radarları (canlı GraphQL önizlemeli) ve katı filtre barajlarını interaktif olarak düzenler ve otomatik kaydeder.
 
 ## Kurulum
 
@@ -25,22 +27,22 @@ CGO_ENABLED=0 go build -o prestar ./cmd/prestar
 ## Hızlı Başlangıç
 
 ```bash
-# Ortam değişkenlerini veya config anahtarlarını ayarlayın
+# Kurulum sihirbazı veya doğrudan TUI Ayarlar Stüdyosu
 prestar init
+prestar config
+
+# CLI üzerinden çoklu anahtar ekleme ve aktif fallback matrisini görme
 prestar config set github-token ghp_...
-prestar config set api-key AIza...
+prestar config add-key gemini AIzaKey1...
+prestar config add-key gemini AIzaKey2...
+prestar config add-key groq gsk_...
+prestar config chain
 
-# (Ücretsiz Gemini RPD kotasını daha da rahatlatmak için opsiyonel hafif model)
-prestar config set model gemini-2.5-flash-lite
-
-# Mevcut v0.1 kurulumunu yeni 6 dengeli radara yükseltmek için:
-prestar radar sync-presets --replace
-
-# Aktif radarları tarayın (veya --no-llm ile 0 RPD modunda çalıştırın)
+# Aktif radarları tarayın
 prestar scan
 
-# Mevcut veritabanını yeni acımasız rubrikle yeniden kalibre edin (~6 RPD isteği / 48 repo)
-prestar rescore
+# Sadece puansız ([--]) kalan adayları tamamlayın (veya tümünü yeniden kalibre edin)
+prestar rescore --unscored-only
 
 # İnteraktif Bubble Tea TUI ekranını açın
 prestar
@@ -51,14 +53,17 @@ prestar
 | Komut | Açıklama |
 | :--- | :--- |
 | `prestar` / `prestar tui` | Çift panelli interaktif Bubble Tea inceleme ekranını açar |
+| `prestar config` / `prestar config tui` | 4 sekmeli interaktif **TUI Ayarlar & Fallback Stüdyosunu** açar |
+| `prestar config chain` | Aktif 3D (`Provider × Model × Key`) fallback geçiş matrisini listeler |
+| `prestar config add-key <p> <key>` / `clear-keys <p>` | Sağlayıcıların çoklu API anahtar havuzlarını yönetir |
+| `prestar config show \| set <k> <v>` | Konfigürasyonu görüntüler veya günceller |
 | `prestar init [--yes] [--local]` | Kurulum sihirbazını başlatır veya varsayılan `config.toml` üretir |
-| `prestar scan [radar] [--no-llm]` | Aktif radarları (veya seçilen radarı) tarar ve yeni adayları 8'li paketlerle puanlar |
-| `prestar rescore [--radar X] [--limit N]` | Kayıtlı repoları güncel acımasız rubrikle yeniden puanlar (favorileri korur) |
+| `prestar scan [radar] [--no-llm]` | Aktif radarları tarar ve yeni adayları 8'li paketlerle puanlar |
+| `prestar rescore [--unscored-only] [--radar X] [--limit N]` | Kayıtlı (veya sadece puansız `[--]`) repoları yeniden puanlar |
 | `prestar watch [--interval 6h]` | Belirlenen aralıklarla otomatik `scan` döngüsü çalıştırır |
 | `prestar list [--radar X] [--sort balanced]` | Kayıtlı adayları filtreleyip listeler (`balanced\|rank\|score\|velocity\|stars\|recent`) |
 | `prestar digest [--since 7d] [-o out.md]` | Seçilen aralıktaki en iyi adayları Markdown veya JSON olarak dışa aktarır |
 | `prestar radar list \| sync-presets \| add \| enable \| disable` | Radar profillerini yönetir ve şablonları senkronize eder |
-| `prestar config show \| set <k> <v>` | Konfigürasyonu görüntüler veya günceller (`llm-batch-size`, `max-repos-per-scan`, vb.) |
 | `prestar bookmark <owner/repo>` / `dismiss` | Hızlı CLI triage komutları |
 
 ## TUI Kısayolları (`prestar tui`)
@@ -73,6 +78,8 @@ prestar
 - `f`: Radar dikeyine göre filtrele
 - `s`: Sıralamayı değiştir (`balanced` → `rank` → `velocity` → `score` → `stars` → `recent`)
 - `r`: Arka planda yeni tarama başlat
+- `u`: Sadece puansız (`[--]`) kayıtları arka planda puanla
+- `c`: **4 Sekmeli TUI Ayarlar & Fallback Stüdyosunu** aç (`Esc` ile canlı dön)
 - `q` / `Esc`: Çıkış
 
 ## Lisans
