@@ -1,6 +1,6 @@
 package config
 
-// PresetOrder, yerleşik dengeli v0.2 radarlarının deterministik gösterim sırasını döndürür.
+// PresetOrder returns the deterministic display order of the built-in balanced v0.2 radars.
 func PresetOrder() []string {
 	return []string{
 		"systems-infra",
@@ -12,17 +12,17 @@ func PresetOrder() []string {
 	}
 }
 
-// LegacyPresetNames, dengeli v0.2 setiyle değiştirilen eski v0.1 ön ayar adlarını döndürür.
+// LegacyPresetNames returns old v0.1 preset names replaced by the balanced v0.2 set.
 func LegacyPresetNames() []string {
 	return []string{"early-ai-cli", "devtools-watch"}
 }
 
-// Presets, farklı mühendislik alanlarına yayılmış 6 dengeli yerleşik radar profilini döndürür.
+// Presets returns 6 balanced built-in radar profiles spanning diverse engineering domains.
 func Presets() map[string]RadarConfig {
 	return map[string]RadarConfig{
 		"systems-infra": {
 			Enabled:           true,
-			Description:       "Veritabanı, derleyici, proxy, kernel ve yüksek performanslı sistem altyapısı",
+			Description:       "Databases, compilers, proxies, kernels, and high-performance systems infrastructure",
 			Keywords:          []string{"database", "proxy", "compiler", "kernel", "runtime", "storage"},
 			ExcludeKeywords:   []string{"mcp", "agent", "claude", "chatgpt", "langchain", "openai"},
 			Languages:         []string{"Go", "Rust", "Zig", "C"},
@@ -30,11 +30,11 @@ func Presets() map[string]RadarConfig {
 			PushedWithinDays:  14,
 			CreatedWithinDays: 90,
 			BatchSize:         20,
-			Prompt:            "Gerçek sistem mühendisliği, veritabanı motoru, derleyici, ağ/proxy veya çalışma zamanı (runtime) problemlerini çözen derin teknik projelere 8-9 puan ver. Basit sarmalayıcı veya kopya projelere <=6 ver.",
+			Prompt:            "Score 8-9 for deep technical projects solving real systems engineering, database engine, compiler, networking/proxy, or runtime problems. Score <=6 for simple wrappers or clones.",
 		},
 		"devtools-cli": {
 			Enabled:           true,
-			Description:       "Saf terminal, TUI, Git, linter, profiler ve geliştirici verimliliği araçları (AI hariç)",
+			Description:       "Pure terminal, TUI, Git, linter, profiler, and developer productivity tools (no AI)",
 			Keywords:          []string{"tui", "terminal", "linter", "profiler", "git", "debugger"},
 			ExcludeKeywords:   []string{"mcp", "agent", "claude", "chatgpt", "langchain"},
 			Languages:         []string{"Go", "Rust"},
@@ -42,11 +42,11 @@ func Presets() map[string]RadarConfig {
 			PushedWithinDays:  14,
 			CreatedWithinDays: 90,
 			BatchSize:         20,
-			Prompt:            "Geliştiricilerin terminal, kod analizi, hata ayıklama veya Git iş akışını hızlandıran saf, hızlı ve özgün CLI/TUI araçlarını öne çıkar. Sıradan şablon veya basit betiklere <=6 ver.",
+			Prompt:            "Highlight fast, original CLI/TUI tools that improve developer terminal, code analysis, debugging, or Git workflows. Score <=6 for generic templates or simple scripts.",
 		},
 		"web-selfhosted": {
 			Enabled:           true,
-			Description:       "Modern web çatıları, backend araçları ve self-hosted açık kaynak SaaS alternatifleri",
+			Description:       "Modern web frameworks, backend tooling, and self-hosted open-source SaaS alternatives",
 			Keywords:          []string{"self-hosted", "framework", "auth", "realtime", "dashboard", "wasm"},
 			ExcludeKeywords:   []string{"mcp", "agent", "claude", "chatgpt"},
 			Languages:         []string{"TypeScript", "Go", "Rust"},
@@ -54,11 +54,11 @@ func Presets() map[string]RadarConfig {
 			PushedWithinDays:  14,
 			CreatedWithinDays: 90,
 			BatchSize:         20,
-			Prompt:            "Kendi sunucunda barındırılabilir (self-hosted) gerçek ürün alternatiflerine veya yüksek kaliteli web/WASM altyapı kütüphanelerine yüksek puan ver. Basit CRUD/boilerplate şablonlarına <=5 ver.",
+			Prompt:            "Score highly for genuine self-hosted product alternatives or high-quality web/WASM infrastructure libraries. Score <=5 for basic CRUD/boilerplate templates.",
 		},
 		"security-net": {
 			Enabled:           true,
-			Description:       "Siber güvenlik, fuzzing, ağ analizi, statik tarama ve tersine mühendislik araçları",
+			Description:       "Cybersecurity, fuzzing, network analysis, static scanning, and reverse engineering tools",
 			Keywords:          []string{"security", "scanner", "fuzzing", "pentest", "wireguard", "ebpf"},
 			ExcludeKeywords:   []string{"mcp", "agent", "claude", "chatgpt"},
 			Languages:         []string{"Go", "Rust", "Python"},
@@ -66,22 +66,22 @@ func Presets() map[string]RadarConfig {
 			PushedWithinDays:  14,
 			CreatedWithinDays: 90,
 			BatchSize:         20,
-			Prompt:            "Ağ güvenliği, yüksek hızlı fuzzing, eBPF gözlemlenebilirliği, zafiyet analizi veya tersine mühendislik alanında ciddi teknik derinliği olan araçlara yüksek puan ver.",
+			Prompt:            "Score highly for tools with serious technical depth in network security, high-speed fuzzing, eBPF observability, vulnerability analysis, or reverse engineering.",
 		},
 		"early-ai": {
 			Enabled:           true,
-			Description:       "İzole yeni nesil AI altyapısı, lokal model çalıştırıcılar ve özgün ajan araçları",
+			Description:       "Isolated next-gen AI infrastructure, local model runners, and original agent tooling",
 			Keywords:          []string{"mcp", "ollama", "agent", "inference", "rag"},
 			Languages:         []string{"Go", "Rust", "TypeScript", "Python"},
 			Stars:             "15..350",
 			PushedWithinDays:  10,
 			CreatedWithinDays: 75,
 			BatchSize:         20,
-			Prompt:            "DİKKAT: Tek bir üçüncü parti site, uygulama veya API için yazılmış standart MCP sunucularına ve ince AI API sarmalayıcılarına EN FAZLA 6 puan ver. Yalnızca özgün yerel çıkarım (inference), yeni protokol/orkestrasyon veya zor bir sistem problemini çözen AI mühendisliği araçlarına 7+ puan ver.",
+			Prompt:            "CAUTION: Score AT MOST 6 for standard MCP servers targeting a single third-party site/app/API or thin AI API wrappers. Only score 7+ for original local inference, novel protocol/orchestration, or AI engineering tools solving hard systems problems.",
 		},
 		"oss-contrib": {
 			Enabled:          true,
-			Description:      "Katkı yapmaya uygun (good first issue) aktif açık kaynak projeler",
+			Description:      "Active open-source projects friendly to contributors (good first issue)",
 			Keywords:         []string{},
 			Languages:        []string{"Go", "TypeScript", "Rust"},
 			Stars:            "25..800",
@@ -89,7 +89,7 @@ func Presets() map[string]RadarConfig {
 			GoodFirstIssues:  true,
 			SearchSort:       "updated",
 			BatchSize:        20,
-			Prompt:           "Kod kalitesi sinyalleri güçlü, mimarisi temiz, dokümantasyonu anlaşılır ve dışarıdan açık kaynak katkı yapmaya gerçekten uygun aktif projelere yüksek puan ver.",
+			Prompt:           "Score highly for active projects with strong code quality signals, clean architecture, clear documentation, and genuine openness to external open-source contributions.",
 		},
 	}
 }

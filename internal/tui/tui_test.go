@@ -408,12 +408,12 @@ func TestExploreModelSignalsModeViewAndRightPane(t *testing.T) {
 	m = next.(ExploreModel)
 
 	view := m.View()
-	for _, want := range []string{"sinyal", "README Önizlemesi:", "cli, tui"} {
+	for _, want := range []string{"signals", "README Preview:", "cli, tui"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("expected %q in signals View(), got:\n%s", want, view)
 		}
 	}
-	for _, unwanted := range []string{"mod:no-llm", "[--]", "LLM anahtarı ekleyince"} {
+	for _, unwanted := range []string{"mod:no-llm", "[--]", "LLM anahtarı ekleyince", "add an LLM key"} {
 		if strings.Contains(view, unwanted) {
 			t.Fatalf("unexpected negative framing %q in signals View():\n%s", unwanted, view)
 		}
@@ -423,7 +423,7 @@ func TestExploreModelSignalsModeViewAndRightPane(t *testing.T) {
 	origMin := m.minScore
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
 	m = next.(ExploreModel)
-	if !strings.Contains(m.toast, "sinyal modunda") || m.minScore != origMin {
+	if !strings.Contains(m.toast, "signals mode") || m.minScore != origMin {
 		t.Fatalf("expected signals m-key toast and unchanged minScore=%d, got toast=%q minScore=%d", origMin, m.toast, m.minScore)
 	}
 
@@ -433,7 +433,7 @@ func TestExploreModelSignalsModeViewAndRightPane(t *testing.T) {
 	_, _ = cfgWithLLM.AddAPIKey("gemini", "test-key-123456")
 	m.cfg = cfgWithLLM
 	viewWithLLM := m.View()
-	for _, want := range []string{"ai:7+", "[--]", "Bu adayı puanlamak için 'u' kullanabilirsiniz."} {
+	for _, want := range []string{"ai:7+", "[--]", "Tip: Press 'u' to score this candidate."} {
 		if !strings.Contains(viewWithLLM, want) {
 			t.Fatalf("expected %q in View() when AI is configured, got:\n%s", want, viewWithLLM)
 		}

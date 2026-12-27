@@ -6,23 +6,25 @@ import (
 	"strings"
 
 	"github.com/makesikann/prestar/internal/config"
+	"github.com/makesikann/prestar/internal/i18n"
 	"github.com/spf13/cobra"
 )
 
 func newRadarCmd() *cobra.Command {
 	radarCmd := &cobra.Command{
 		Use:   "radar",
-		Short: "Radar profillerini listeler, ekler veya açıp kapatır",
+		Short: i18n.T("List, add, or toggle radar profiles", "Radar profillerini listeler, ekler veya açıp kapatır"),
 	}
 
 	listCmd := &cobra.Command{
 		Use:   "list",
-		Short: "Tanımlı radar profillerini listeler",
+		Short: i18n.T("List configured radar profiles", "Tanımlı radar profillerini listeler"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, _, err := config.Load(flagConfigPath)
 			if err != nil {
 				return err
 			}
+			i18n.ApplyFromConfig(cfg.Language)
 			names := make([]string, 0, len(cfg.Radars))
 			for name := range cfg.Radars {
 				names = append(names, name)
@@ -30,9 +32,9 @@ func newRadarCmd() *cobra.Command {
 			sort.Strings(names)
 			for _, name := range names {
 				r := cfg.Radars[name]
-				state := "kapalı"
+				state := i18n.T("off", "kapalı")
 				if r.Enabled {
-					state = "aktif"
+					state = i18n.T("on", "aktif")
 				}
 				fmt.Printf("- %-16s [%s] stars:%s pushed:%dd — %s\n", name, state, r.Stars, r.PushedWithinDays, r.Description)
 			}
@@ -43,7 +45,7 @@ func newRadarCmd() *cobra.Command {
 	var presetName string
 	addCmd := &cobra.Command{
 		Use:   "add <name>",
-		Short: "Hazır bir şablondan veya varsayılanlardan yeni radar ekler",
+		Short: i18n.T("Add a new radar from a preset or defaults", "Hazır bir şablondan veya varsayılanlardan yeni radar ekler"),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := strings.TrimSpace(args[0])
@@ -51,8 +53,9 @@ func newRadarCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			i18n.ApplyFromConfig(cfg.Language)
 			if _, exists := cfg.Radars[name]; exists {
-				return fmt.Errorf("radar %q zaten mevcut", name)
+				return fmt.Errorf(i18n.T("radar %q already exists", "radar %q zaten mevcut"), name)
 			}
 
 			presets := config.Presets()
@@ -64,7 +67,7 @@ func newRadarCmd() *cobra.Command {
 			if !ok {
 				r = config.RadarConfig{
 					Enabled:          true,
-					Description:      "Özel radar: " + name,
+					Description:      i18n.T("Custom radar: ", "Özel radar: ") + name,
 					Keywords:         []string{"cli"},
 					Languages:        []string{"Go"},
 					Stars:            "5..250",
@@ -78,15 +81,15 @@ func newRadarCmd() *cobra.Command {
 			if err := config.Save(cfgPath, cfg); err != nil {
 				return err
 			}
-			fmt.Printf("Radar eklendi: %s (%s)\n", name, cfgPath)
+			fmt.Printf(i18n.T("Radar added: %s (%s)\n", "Radar eklendi: %s (%s)\n"), name, cfgPath)
 			return nil
 		},
 	}
-	addCmd.Flags().StringVar(&presetName, "preset", "", "Kopyalanacak hazır şablon adı")
+	addCmd.Flags().StringVar(&presetName, "preset", "", i18n.T("Preset template name to copy from", "Kopyalanacak hazır şablon adı"))
 
 	enableCmd := &cobra.Command{
 		Use:   "enable <name>",
-		Short: "Bir radar profilini aktifleştirir",
+		Short: i18n.T("Enable a radar profile", "Bir radar profilini aktifleştirir"),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return toggleRadar(args[0], true)
@@ -95,7 +98,7 @@ func newRadarCmd() *cobra.Command {
 
 	disableCmd := &cobra.Command{
 		Use:   "disable <name>",
-		Short: "Bir radar profilini devre dışı bırakır",
+		Short: i18n.T("Disable a radar profile", "Bir radar profilini devre dışı bırakır"),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return toggleRadar(args[0], false)
@@ -105,22 +108,23 @@ func newRadarCmd() *cobra.Command {
 	var replaceLegacy bool
 	syncCmd := &cobra.Command{
 		Use:   "sync-presets",
-		Short: "6 dengeli v0.2 radar şablonunu mevcut config.toml dosyasına senkronize eder",
+		Short: i18n.T("Sync the 6 balanced v0.2 radar presets into the current config.toml", "6 dengeli v0.2 radar şablonunu mevcut config.toml dosyasına senkronize eder"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, cfgPath, _, err := config.Load(flagConfigPath)
 			if err != nil {
 				return err
 			}
+			i18n.ApplyFromConfig(cfg.Language)
 			added, updated, removed := cfg.SyncPresets(replaceLegacy)
 			if err := config.Save(cfgPath, cfg); err != nil {
 				return err
 			}
-			fmt.Printf("Radar şablonları güncellendi (%s): +%d eklendi, ~%d yenilendi, -%d eski şablon kaldırıldı.\n",
+			fmt.Printf(i18n.T("Radar presets updated (%s): +%d added, ~%d refreshed, -%d legacy removed.\n", "Radar şablonları güncellendi (%s): +%d eklendi, ~%d yenilendi, -%d eski şablon kaldırıldı.\n"),
 				cfgPath, len(added), len(updated), len(removed))
 			return nil
 		},
 	}
-	syncCmd.Flags().BoolVar(&replaceLegacy, "replace", false, "Mevcut preset'leri güncel varsayılanlarla ez ve eski v0.1 şablonlarını kaldır")
+	syncCmd.Flags().BoolVar(&replaceLegacy, "replace", false, i18n.T("Overwrite existing presets with current defaults and remove legacy v0.1 presets", "Mevcut preset'leri güncel varsayılanlarla ez ve eski v0.1 şablonlarını kaldır"))
 
 	radarCmd.AddCommand(listCmd, addCmd, enableCmd, disableCmd, syncCmd)
 	return radarCmd
@@ -131,9 +135,10 @@ func toggleRadar(name string, enabled bool) error {
 	if err != nil {
 		return err
 	}
+	i18n.ApplyFromConfig(cfg.Language)
 	r, ok := cfg.Radars[name]
 	if !ok {
-		return fmt.Errorf("bilinmeyen radar: %q", name)
+		return fmt.Errorf(i18n.T("unknown radar: %q", "bilinmeyen radar: %q"), name)
 	}
 	r.Enabled = enabled
 	cfg.Radars[name] = r

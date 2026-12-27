@@ -6,13 +6,14 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"github.com/makesikann/prestar/internal/i18n"
 )
 
-// OpenURL bir http/https URL'sini doğrular ve sistemin varsayılan tarayıcısında açar.
+// OpenURL validates an http/https URL and opens it in the system's default browser.
 func OpenURL(rawURL string) error {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return fmt.Errorf("geçersiz URL: %q", rawURL)
+		return fmt.Errorf(i18n.T("invalid URL: %q", "geçersiz URL: %q"), rawURL)
 	}
 
 	var cmd *exec.Cmd

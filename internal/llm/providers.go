@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/makesikann/prestar/internal/config"
+	"github.com/makesikann/prestar/internal/i18n"
 )
 
 var stockDefaults = map[string]string{
@@ -65,7 +66,10 @@ func NewScorer(cfg *config.Config, forceNoLLM bool) (Scorer, error) {
 	}
 	if autoNoLLM {
 		provider := strings.ToLower(strings.TrimSpace(cfg.LLM.Provider))
-		return nil, fmt.Errorf("%s API anahtarı bulunamadı: 'prestar config' TUI ekranından veya 'prestar config add-key %s <KEY>' ile anahtar ekleyin", provider, provider)
+		return nil, fmt.Errorf(i18n.T(
+			"%s API key not found: add a key via 'prestar config' TUI or 'prestar config add-key %s <KEY>'",
+			"%s API anahtarı bulunamadı: 'prestar config' TUI ekranından veya 'prestar config add-key %s <KEY>' ile anahtar ekleyin",
+		), provider, provider)
 	}
 	return scorer, nil
 }
@@ -83,7 +87,7 @@ func NewScorerOrNoop(cfg *config.Config, forceNoLLM bool) (Scorer, bool, error) 
 	switch provider {
 	case "gemini", "openai", "groq", "ollama", "anthropic":
 	default:
-		return nil, false, fmt.Errorf("desteklenmeyen LLM sağlayıcısı: %q", provider)
+		return nil, false, fmt.Errorf(i18n.T("unsupported LLM provider: %q", "desteklenmeyen LLM sağlayıcısı: %q"), provider)
 	}
 
 	chain := cfg.BuildFallbackChain()
@@ -219,10 +223,10 @@ func (g *GeminiScorer) complete(ctx context.Context, sysPrompt, userPrompt strin
 		} `json:"candidates"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return "", fmt.Errorf("gemini yanıtı çözümlenemedi: %w", err)
+		return "", fmt.Errorf(i18n.T("failed to decode gemini response: %w", "gemini yanıtı çözümlenemedi: %w"), err)
 	}
 	if len(resp.Candidates) == 0 || len(resp.Candidates[0].Content.Parts) == 0 {
-		return "", fmt.Errorf("boş gemini yanıtı")
+		return "", fmt.Errorf("%s", i18n.T("empty gemini response", "boş gemini yanıtı"))
 	}
 	return resp.Candidates[0].Content.Parts[0].Text, nil
 }
@@ -302,10 +306,10 @@ func (o *OpenAICompatScorer) complete(ctx context.Context, sysPrompt, userPrompt
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return "", fmt.Errorf("%s yanıtı çözümlenemedi: %w", o.ProviderName, err)
+		return "", fmt.Errorf(i18n.T("failed to decode %s response: %w", "%s yanıtı çözümlenemedi: %w"), o.ProviderName, err)
 	}
 	if len(resp.Choices) == 0 {
-		return "", fmt.Errorf("boş %s yanıtı", o.ProviderName)
+		return "", fmt.Errorf(i18n.T("empty %s response", "boş %s yanıtı"), o.ProviderName)
 	}
 	return resp.Choices[0].Message.Content, nil
 }
@@ -374,10 +378,10 @@ func (a *AnthropicScorer) complete(ctx context.Context, sysPrompt, userPrompt st
 		} `json:"content"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return "", fmt.Errorf("anthropic yanıtı çözümlenemedi: %w", err)
+		return "", fmt.Errorf(i18n.T("failed to decode anthropic response: %w", "anthropic yanıtı çözümlenemedi: %w"), err)
 	}
 	if len(resp.Content) == 0 {
-		return "", fmt.Errorf("boş anthropic yanıtı")
+		return "", fmt.Errorf("%s", i18n.T("empty anthropic response", "boş anthropic yanıtı"))
 	}
 	return resp.Content[0].Text, nil
 }
@@ -388,7 +392,7 @@ func postJSONWithRetry(ctx context.Context, client *http.Client, reqURL string, 
 	}
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
-		return nil, fmt.Errorf("LLM isteği serileştirilemedi: %w", err)
+		return nil, fmt.Errorf(i18n.T("failed to marshal LLM request: %w", "LLM isteği serileştirilemedi: %w"), err)
 	}
 
 	maxAttempts := 3
@@ -410,7 +414,7 @@ func postJSONWithRetry(ctx context.Context, client *http.Client, reqURL string, 
 
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(bodyBytes))
 		if err != nil {
-			return nil, fmt.Errorf("LLM isteği oluşturulamadı: %w", err)
+			return nil, fmt.Errorf(i18n.T("failed to build LLM request: %w", "LLM isteği oluşturulamadı: %w"), err)
 		}
 		req.Header.Set("Content-Type", "application/json")
 		for k, v := range headers {
@@ -421,16 +425,16 @@ func postJSONWithRetry(ctx context.Context, client *http.Client, reqURL string, 
 		if err != nil {
 			var urlErr *url.Error
 			if errors.As(err, &urlErr) {
-				lastErr = fmt.Errorf("LLM isteği başarısız oldu: %s %s: %w", urlErr.Op, redactURL(reqURL), urlErr.Err)
+				lastErr = fmt.Errorf(i18n.T("LLM request failed: %s %s: %w", "LLM isteği başarısız oldu: %s %s: %w"), urlErr.Op, redactURL(reqURL), urlErr.Err)
 			} else {
-				lastErr = fmt.Errorf("LLM isteği başarısız oldu: %w", err)
+				lastErr = fmt.Errorf(i18n.T("LLM request failed: %w", "LLM isteği başarısız oldu: %w"), err)
 			}
 			continue
 		}
 		raw, readErr := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		if readErr != nil {
-			lastErr = fmt.Errorf("LLM yanıtı okunamadı: %w", readErr)
+			lastErr = fmt.Errorf(i18n.T("failed to read LLM response: %w", "LLM yanıtı okunamadı: %w"), readErr)
 			continue
 		}
 

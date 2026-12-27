@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/makesikann/prestar/internal/i18n"
 	"github.com/makesikann/prestar/internal/store"
 	"github.com/makesikann/prestar/internal/tui"
 	"github.com/spf13/cobra"
@@ -12,7 +13,7 @@ import (
 func newTUICmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "tui",
-		Short: "İnteraktif Bubble Tea repo inceleme ekranını açar",
+		Short: i18n.T("Open the interactive Bubble Tea repository explorer", "İnteraktif Bubble Tea repo inceleme ekranını açar"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, cfgPath, st, err := loadRuntime()
 			if err != nil {
@@ -27,7 +28,7 @@ func newTUICmd() *cobra.Command {
 func newBookmarkCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "bookmark <owner/repo>",
-		Short: "Bir repoyu favorilere (bookmarked) ekler",
+		Short: i18n.T("Bookmark a repository", "Bir repoyu favorilere (bookmarked) ekler"),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, _, st, err := loadRuntime()
@@ -38,7 +39,7 @@ func newBookmarkCmd() *cobra.Command {
 			if err := st.UpdateStatus(context.Background(), args[0], store.StatusBookmarked); err != nil {
 				return err
 			}
-			fmt.Printf("Favorilere eklendi: %s\n", args[0])
+			fmt.Printf(i18n.T("Bookmarked: %s\n", "Favorilere eklendi: %s\n"), args[0])
 			return nil
 		},
 	}
@@ -47,7 +48,7 @@ func newBookmarkCmd() *cobra.Command {
 func newDismissCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "dismiss <owner/repo>",
-		Short: "Bir repoyu gizler (dismissed)",
+		Short: i18n.T("Dismiss a repository", "Bir repoyu gizler (dismissed)"),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, _, st, err := loadRuntime()
@@ -58,7 +59,7 @@ func newDismissCmd() *cobra.Command {
 			if err := st.UpdateStatus(context.Background(), args[0], store.StatusDismissed); err != nil {
 				return err
 			}
-			fmt.Printf("Gizlendi: %s\n", args[0])
+			fmt.Printf(i18n.T("Dismissed: %s\n", "Gizlendi: %s\n"), args[0])
 			return nil
 		},
 	}

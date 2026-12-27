@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/makesikann/prestar/internal/config"
+	"github.com/makesikann/prestar/internal/i18n"
 	"github.com/makesikann/prestar/internal/tui"
 	"github.com/spf13/cobra"
 )
@@ -16,7 +17,7 @@ func newInitCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "init",
-		Short: "Başlangıç config.toml ve radar profillerini oluşturur",
+		Short: i18n.T("Create initial config.toml and radar profiles", "Başlangıç config.toml ve radar profillerini oluşturur"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			targetPath := flagConfigPath
 			if targetPath == "" {
@@ -32,7 +33,7 @@ func newInitCmd() *cobra.Command {
 			}
 
 			if _, err := os.Stat(targetPath); err == nil && !force {
-				return fmt.Errorf("%q zaten mevcut (üzerine yazmak için --force kullanın)", targetPath)
+				return fmt.Errorf(i18n.T("%q already exists (use --force to overwrite)", "%q zaten mevcut (üzerine yazmak için --force kullanın)"), targetPath)
 			}
 
 			baseCfg := config.DefaultConfig()
@@ -40,7 +41,7 @@ func newInitCmd() *cobra.Command {
 				if err := config.Save(targetPath, baseCfg); err != nil {
 					return err
 				}
-				fmt.Printf("Konfigürasyon oluşturuldu: %s\n", targetPath)
+				fmt.Printf(i18n.T("Configuration created: %s\n", "Konfigürasyon oluşturuldu: %s\n"), targetPath)
 				return nil
 			}
 
@@ -49,16 +50,16 @@ func newInitCmd() *cobra.Command {
 				return err
 			}
 			if saved {
-				fmt.Printf("Konfigürasyon kaydedildi: %s\n", targetPath)
+				fmt.Printf(i18n.T("Configuration saved: %s\n", "Konfigürasyon kaydedildi: %s\n"), targetPath)
 			} else {
-				fmt.Println("Kurulum iptal edildi.")
+				fmt.Println(i18n.T("Setup cancelled.", "Kurulum iptal edildi."))
 			}
 			return nil
 		},
 	}
 
-	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Soru sormadan varsayılan config.toml üret")
-	cmd.Flags().BoolVar(&local, "local", false, "Çalışma dizininde ./prestar.toml oluştur")
-	cmd.Flags().BoolVar(&force, "force", false, "Mevcut config dosyasının üzerine yaz")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, i18n.T("Generate default config.toml without prompts", "Soru sormadan varsayılan config.toml üret"))
+	cmd.Flags().BoolVar(&local, "local", false, i18n.T("Create ./prestar.toml in the working directory", "Çalışma dizininde ./prestar.toml oluştur"))
+	cmd.Flags().BoolVar(&force, "force", false, i18n.T("Overwrite existing config file", "Mevcut config dosyasının üzerine yaz"))
 	return cmd
 }

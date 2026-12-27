@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/makesikann/prestar/internal/config"
+	"github.com/makesikann/prestar/internal/i18n"
 	"github.com/makesikann/prestar/internal/store"
 	"github.com/makesikann/prestar/internal/tui"
 	"github.com/mattn/go-isatty"
@@ -32,6 +33,7 @@ func loadRuntime() (*config.Config, string, *store.Store, error) {
 	if err != nil {
 		return nil, cfgPath, nil, err
 	}
+	i18n.ApplyFromConfig(cfg.Language)
 	dbPath, err := cfg.EffectiveDBPath()
 	if err != nil {
 		return nil, cfgPath, nil, err
@@ -43,12 +45,18 @@ func loadRuntime() (*config.Config, string, *store.Store, error) {
 	return cfg, cfgPath, st, nil
 }
 
-// NewRootCmd kök Cobra komutunu ve tüm alt komutları oluşturur.
+// NewRootCmd creates the root Cobra command and all subcommands.
 func NewRootCmd() *cobra.Command {
+	if cfg, _, _, err := config.Load(flagConfigPath); err == nil {
+		i18n.ApplyFromConfig(cfg.Language)
+	} else {
+		i18n.ApplyFromConfig("")
+	}
+
 	root := &cobra.Command{
 		Use:           "prestar",
-		Short:         "GitHub erken trend ve açık kaynak radar CLI & TUI aracı",
-		Long:          "prestar — Henüz popülerleşmemiş kaliteli GitHub repolarını GraphQL + katı gürültü filtresi + LLM ile yakalayan saf Go aracı.",
+		Short:         i18n.T("GitHub early trend and open-source radar CLI & TUI tool", "GitHub erken trend ve açık kaynak radar CLI & TUI aracı"),
+		Long:          i18n.T("prestar — Pure Go tool that discovers quality GitHub repos before they trend using GraphQL, strict noise filtering, and LLM scoring.", "prestar — Henüz popülerleşmemiş kaliteli GitHub repolarını GraphQL + katı gürültü filtresi + LLM ile yakalayan saf Go aracı."),
 		Version:       appVersion,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -65,7 +73,7 @@ func NewRootCmd() *cobra.Command {
 		},
 	}
 
-	root.PersistentFlags().StringVar(&flagConfigPath, "config", "", "Özel config.toml dosya yolu")
+	root.PersistentFlags().StringVar(&flagConfigPath, "config", "", i18n.T("Custom config.toml file path", "Özel config.toml dosya yolu"))
 
 	root.AddCommand(
 		newInitCmd(),
@@ -89,5 +97,5 @@ func Execute() error {
 }
 
 func printErr(err error) {
-	fmt.Fprintf(os.Stderr, "Hata: %v\n", err)
+	fmt.Fprintf(os.Stderr, i18n.T("Error: %v\n", "Hata: %v\n"), err)
 }

@@ -44,12 +44,12 @@ func TestRenderers(t *testing.T) {
 	}
 
 	term := RenderTerminalList(repos)
-	if !strings.Contains(term, "makesikann/prestar") || !strings.Contains(term, "[9/10]") {
+	if !strings.Contains(term, "makesikann/prestar") || !strings.Contains(term, "[9/10]") || !strings.Contains(term, "Showing 1 Candidates") {
 		t.Fatalf("unexpected terminal output: %s", term)
 	}
 
 	md := RenderMarkdown(repos, MarkdownOptions{SinceLabel: "7d", GeneratedAt: now})
-	if !strings.Contains(md, "[makesikann/prestar](https://github.com/makesikann/prestar)") {
+	if !strings.Contains(md, "[makesikann/prestar](https://github.com/makesikann/prestar)") || !strings.Contains(md, "**Summary:**") {
 		t.Fatalf("unexpected markdown output: %s", md)
 	}
 

@@ -9,6 +9,7 @@ import (
 	"github.com/makesikann/prestar/internal/config"
 	"github.com/makesikann/prestar/internal/filter"
 	"github.com/makesikann/prestar/internal/github"
+	"github.com/makesikann/prestar/internal/i18n"
 	"github.com/makesikann/prestar/internal/llm"
 	"github.com/makesikann/prestar/internal/rank"
 	"github.com/makesikann/prestar/internal/store"
@@ -75,13 +76,13 @@ type RescoreReport struct {
 // ile RPD isteklerini en aza indirmek için yeni adayları radarlar arasında havuzda toplar.
 func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *github.Client, scorer llm.Scorer, opts ScanOptions) (*ScanReport, error) {
 	if cfg == nil {
-		return nil, fmt.Errorf("config nil olamaz")
+		return nil, fmt.Errorf("%s", i18n.T("config cannot be nil", "config nil olamaz"))
 	}
 	if st == nil {
-		return nil, fmt.Errorf("store nil olamaz")
+		return nil, fmt.Errorf("%s", i18n.T("store cannot be nil", "store nil olamaz"))
 	}
 	if ghClient == nil {
-		return nil, fmt.Errorf("GitHub istemcisi nil olamaz")
+		return nil, fmt.Errorf("%s", i18n.T("GitHub client cannot be nil", "GitHub istemcisi nil olamaz"))
 	}
 
 	now := opts.Now.UTC()
@@ -95,7 +96,7 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 		return nil, err
 	}
 	if len(radars) == 0 {
-		return nil, fmt.Errorf("aktif radar profili bulunamadı")
+		return nil, fmt.Errorf("%s", i18n.T("no active radar profiles found", "aktif radar profili bulunamadı"))
 	}
 
 	isNoop := opts.NoLLM || llm.IsNoop(scorer)
@@ -120,12 +121,12 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 
 	for rIdx, nr := range radars {
 		if opts.OnProgress != nil {
-			opts.OnProgress(fmt.Sprintf("Radar taranıyor: %s...", nr.Name))
+			opts.OnProgress(fmt.Sprintf(i18n.T("Scanning radar: %s...", "Radar taranıyor: %s..."), nr.Name))
 		}
 
 		res, err := ghClient.SearchRadar(ctx, nr.Radar, now)
 		if err != nil {
-			return nil, fmt.Errorf("radar %q taraması başarısız: %w", nr.Name, err)
+			return nil, fmt.Errorf(i18n.T("radar %q scan failed: %w", "radar %q taraması başarısız: %w"), nr.Name, err)
 		}
 
 		rr := RadarReport{
@@ -146,13 +147,13 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 
 			alreadyScored, existing, err := st.IsScored(ctx, c.FullName)
 			if err != nil {
-				return nil, fmt.Errorf("puanlama durumu kontrol edilemedi %q: %w", c.FullName, err)
+				return nil, fmt.Errorf(i18n.T("failed to check scoring status for %q: %w", "puanlama durumu kontrol edilemedi %q: %w"), c.FullName, err)
 			}
 
 			if existing != nil {
 				snaps, err := st.GetSnapshots(ctx, c.FullName)
 				if err != nil {
-					return nil, fmt.Errorf("anlık görüntüler getirilemedi %q: %w", c.FullName, err)
+					return nil, fmt.Errorf(i18n.T("failed to fetch snapshots for %q: %w", "anlık görüntüler getirilemedi %q: %w"), c.FullName, err)
 				}
 				vel, velSrc := rank.CalculateVelocity(c.Stars, c.CreatedAt, now, snaps)
 				if err := st.UpdateSeenRepo(ctx, store.RepoSeenUpdate{
@@ -175,7 +176,7 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 					VelocitySource:   velSrc,
 					SeenAt:           now,
 				}); err != nil {
-					return nil, fmt.Errorf("görülen repo güncellenemedi %q: %w", c.FullName, err)
+					return nil, fmt.Errorf(i18n.T("failed to update seen repo %q: %w", "görülen repo güncellenemedi %q: %w"), c.FullName, err)
 				}
 
 				if alreadyScored || isNoop {
@@ -229,7 +230,7 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 				}
 				repo.RankScore = rank.ComputeRank(repo.LLMScore, repo.VelocityPerDay)
 				if err := st.SaveNewRepo(ctx, repo); err != nil {
-					return nil, fmt.Errorf("yeni repo kaydedilemedi %q: %w", c.FullName, err)
+					return nil, fmt.Errorf(i18n.T("failed to save new repo %q: %w", "yeni repo kaydedilemedi %q: %w"), c.FullName, err)
 				}
 				rr.Qualified++
 				report.NewQualified = append(report.NewQualified, *repo)
@@ -279,7 +280,13 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 		}
 		estReqs := (len(globalQueue) + batchSize - 1) / batchSize
 		if opts.OnProgress != nil {
-			opts.OnProgress(fmt.Sprintf("Toplam %d yeni aday %d'li paketlerle LLM'e gönderiliyor (~%d RPD isteği)...", len(globalQueue), batchSize, estReqs))
+			opts.OnProgress(fmt.Sprintf(
+				i18n.T(
+					"Sending %d new candidates to LLM in batches of %d (~%d RPD requests)...",
+					"Toplam %d yeni aday %d'li paketlerle LLM'e gönderiliyor (~%d RPD isteği)...",
+				),
+				len(globalQueue), batchSize, estReqs,
+			))
 		}
 
 		inputs := make([]llm.ScoreInput, len(globalQueue))
@@ -361,7 +368,7 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 			scoredAt := now
 			if item.isUpgrade {
 				if err := st.UpgradeRepoScore(ctx, item.candidate.FullName, br.Result.Score, br.Result.Category, br.Result.Summary, br.Result.WhyNotable, br.Result.Tags, br.Result.IsNoise, scoredAt); err != nil {
-					return nil, fmt.Errorf("repo puanı yükseltilemedi %q: %w", item.candidate.FullName, err)
+					return nil, fmt.Errorf(i18n.T("failed to upgrade repo score for %q: %w", "repo puanı yükseltilemedi %q: %w"), item.candidate.FullName, err)
 				}
 				if !br.Result.IsNoise && br.Result.Score >= item.minScore {
 					if updated, err := st.GetRepo(ctx, item.candidate.FullName); err == nil && updated != nil {
@@ -406,7 +413,7 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 			}
 			repo.RankScore = rank.ComputeRank(repo.LLMScore, repo.VelocityPerDay)
 			if err := st.SaveNewRepo(ctx, repo); err != nil {
-				return nil, fmt.Errorf("puanlanan repo kaydedilemedi %q: %w", item.candidate.FullName, err)
+				return nil, fmt.Errorf(i18n.T("failed to save scored repo %q: %w", "puanlanan repo kaydedilemedi %q: %w"), item.candidate.FullName, err)
 			}
 			if !br.Result.IsNoise && br.Result.Score >= item.minScore {
 				rr.Qualified++
@@ -423,10 +430,10 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 // güncel değerlendirme ölçütü ve karşılaştırmalı toplu puanlama ile yeniden değerlendirir.
 func Rescore(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *github.Client, scorer llm.Scorer, opts RescoreOptions) (*RescoreReport, error) {
 	if cfg == nil || st == nil {
-		return nil, fmt.Errorf("config ve store gereklidir")
+		return nil, fmt.Errorf("%s", i18n.T("config and store are required", "config ve store gereklidir"))
 	}
 	if llm.IsNoop(scorer) {
-		return nil, fmt.Errorf("rescore için aktif bir LLM sağlayıcısı gereklidir")
+		return nil, fmt.Errorf("%s", i18n.T("rescore requires an active LLM provider", "rescore için aktif bir LLM sağlayıcısı gereklidir"))
 	}
 
 	start := time.Now()
@@ -452,11 +459,17 @@ func Rescore(ctx context.Context, cfg *config.Config, st *store.Store, ghClient 
 	}
 	if len(missingReadme) > 0 && ghClient != nil && ghClient.Token != "" {
 		if opts.OnProgress != nil {
-			opts.OnProgress(fmt.Sprintf("%d kayıt için eksik README önbelleği GitHub GraphQL'den tamamlanıyor...", len(missingReadme)))
+			opts.OnProgress(fmt.Sprintf(
+				i18n.T(
+					"Backfilling missing README cache for %d repos from GitHub GraphQL...",
+					"%d kayıt için eksik README önbelleği GitHub GraphQL'den tamamlanıyor...",
+				),
+				len(missingReadme),
+			))
 		}
 		fetched, err := ghClient.FetchReadmes(ctx, missingReadme)
 		if err != nil {
-			return nil, fmt.Errorf("eksik README'ler çekilemedi: %w", err)
+			return nil, fmt.Errorf(i18n.T("failed to fetch missing READMEs: %w", "eksik README'ler çekilemedi: %w"), err)
 		}
 		maxChars := cfg.Defaults.ReadmeMaxChars
 		if maxChars <= 0 {
@@ -480,7 +493,13 @@ func Rescore(ctx context.Context, cfg *config.Config, st *store.Store, ghClient 
 	}
 	estReqs := (len(repos) + batchSize - 1) / batchSize
 	if opts.OnProgress != nil {
-		opts.OnProgress(fmt.Sprintf("%d repo %d'li karşılaştırmalı paketlerle yeniden puanlanıyor (~%d RPD isteği)...", len(repos), batchSize, estReqs))
+		opts.OnProgress(fmt.Sprintf(
+			i18n.T(
+				"Rescoring %d repos in comparative batches of %d (~%d RPD requests)...",
+				"%d repo %d'li karşılaştırmalı paketlerle yeniden puanlanıyor (~%d RPD isteği)...",
+			),
+			len(repos), batchSize, estReqs,
+		))
 	}
 
 	inputs := make([]llm.ScoreInput, len(repos))

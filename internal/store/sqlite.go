@@ -64,25 +64,25 @@ CREATE INDEX IF NOT EXISTS idx_repos_velocity ON repos(velocity_per_day DESC);
 CREATE INDEX IF NOT EXISTS idx_snapshots_repo_time ON repo_snapshots(full_name, recorded_at);
 `
 
-// Store, SQLite veritabanı bağlantısını sarmalar.
+// Store wraps the SQLite database connection.
 type Store struct {
 	db *sql.DB
 }
 
-// Open, dbPath konumundaki SQLite veritabanını açar veya başlatır ve şemayı uygular.
+// Open opens or initializes the SQLite database at dbPath and applies the schema.
 func Open(dbPath string) (*Store, error) {
 	if dbPath != ":memory:" {
 		dir := filepath.Dir(dbPath)
 		if dir != "" && dir != "." {
 			if err := os.MkdirAll(dir, 0o755); err != nil {
-				return nil, fmt.Errorf("veritabanı dizini oluşturulamadı %q: %w", dir, err)
+				return nil, fmt.Errorf("failed to create database directory %q: %w", dir, err)
 			}
 		}
 	}
 
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
-		return nil, fmt.Errorf("SQLite açılamadı %q: %w", dbPath, err)
+		return nil, fmt.Errorf("failed to open SQLite %q: %w", dbPath, err)
 	}
 	db.SetMaxOpenConns(1)
 
@@ -94,13 +94,13 @@ func Open(dbPath string) (*Store, error) {
 	for _, p := range pragmas {
 		if _, err := db.Exec(p); err != nil {
 			_ = db.Close()
-			return nil, fmt.Errorf("PRAGMA çalıştırılamadı %q: %w", p, err)
+			return nil, fmt.Errorf("failed to execute PRAGMA %q: %w", p, err)
 		}
 	}
 
 	if _, err := db.Exec(schemaSQL); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("şema başlatılamadı: %w", err)
+		return nil, fmt.Errorf("failed to initialize schema: %w", err)
 	}
 	if err := ensureColumn(db, "repos", "readme_excerpt", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		_ = db.Close()
@@ -113,7 +113,7 @@ func Open(dbPath string) (*Store, error) {
 func ensureColumn(db *sql.DB, table, column, def string) error {
 	rows, err := db.Query(fmt.Sprintf("PRAGMA table_info(%s);", table))
 	if err != nil {
-		return fmt.Errorf("PRAGMA table_info(%s) çalıştırılamadı: %w", table, err)
+		return fmt.Errorf("failed to execute PRAGMA table_info(%s): %w", table, err)
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -130,12 +130,12 @@ func ensureColumn(db *sql.DB, table, column, def string) error {
 	}
 	_, err = db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s;", table, column, def))
 	if err != nil {
-		return fmt.Errorf("%s tablosuna %s sütunu eklenemedi: %w", table, column, err)
+		return fmt.Errorf("failed to add column %s to table %s: %w", column, table, err)
 	}
 	return nil
 }
 
-// Close, alttaki veritabanı bağlantısını kapatır.
+// Close closes the underlying database connection.
 func (s *Store) Close() error {
 	if s == nil || s.db == nil {
 		return nil
@@ -143,7 +143,7 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
-// GetRepo, full_name değerine göre bir repo döndürür; bulunamazsa (nil, nil) döner.
+// GetRepo returns a repository by full_name, or (nil, nil) if not found.
 func (s *Store) GetRepo(ctx context.Context, fullName string) (*Repo, error) {
 	const q = `
 SELECT full_name, github_id, url, description, language, license_spdx,
@@ -161,14 +161,14 @@ WHERE full_name = ?`
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("repo getirilemedi %q: %w", fullName, err)
+		return nil, fmt.Errorf("failed to get repo %q: %w", fullName, err)
 	}
 	r.RankScore = ComputeRankScore(r.LLMScore, r.VelocityPerDay)
 	return &r, nil
 }
 
-// IsScored, bir reponun daha önce bir LLM tarafından puanlanıp puanlanmadığını bildirir.
-// Repo bir --no-llm taramasından mevcutsa (ScoredAt == nil), (false, repo, nil) döndürür.
+// IsScored reports whether a repository has previously been scored by an LLM.
+// If the repo exists from a --no-llm scan (ScoredAt == nil), it returns (false, repo, nil).
 func (s *Store) IsScored(ctx context.Context, fullName string) (bool, *Repo, error) {
 	r, err := s.GetRepo(ctx, fullName)
 	if err != nil {
@@ -180,15 +180,15 @@ func (s *Store) IsScored(ctx context.Context, fullName string) (bool, *Repo, err
 	return r.ScoredAt != nil, r, nil
 }
 
-// UpgradeRepoScore, mevcut bir --no-llm reposunu LLM puanlama sonuçlarıyla güncellerken
-// inceleme durumunu, first_seen_at değerini ve anlık görüntü geçmişini korur.
+// UpgradeRepoScore updates an existing unscored repo with LLM scoring results while
+// preserving review status, first_seen_at, and snapshot history.
 func (s *Store) UpgradeRepoScore(ctx context.Context, fullName string, score int, category, summary, whyNotable string, tags []string, isNoise bool, scoredAt time.Time) error {
 	if scoredAt.IsZero() {
 		scoredAt = time.Now().UTC()
 	}
 	tagsJSON, err := json.Marshal(nonNilSlice(tags))
 	if err != nil {
-		return fmt.Errorf("LLM etiketleri serileştirilemedi: %w", err)
+		return fmt.Errorf("failed to marshal LLM tags: %w", err)
 	}
 	const q = `
 UPDATE repos SET
@@ -202,20 +202,20 @@ UPDATE repos SET
 WHERE full_name = ?`
 	res, err := s.db.ExecContext(ctx, q, score, category, summary, whyNotable, string(tagsJSON), boolToInt(isNoise), formatTime(scoredAt), fullName)
 	if err != nil {
-		return fmt.Errorf("repo puanı güncellenemedi %q: %w", fullName, err)
+		return fmt.Errorf("failed to upgrade repo score %q: %w", fullName, err)
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		return fmt.Errorf("repo %q bulunamadı", fullName)
+		return fmt.Errorf("repo %q not found", fullName)
 	}
 	return nil
 }
 
-// SaveNewRepo, bir repo için idempotent bir ekleme/güncelleme (upsert) yapar ve yıldız anlık görüntüsü kaydeder;
-// çakışma durumunda mevcut anlık görüntüleri, kullanıcı inceleme durumunu ve first_seen_at değerini korur.
+// SaveNewRepo performs an idempotent upsert for a repo and records a star snapshot;
+// on conflict it preserves existing snapshots, user review status, and first_seen_at.
 func (s *Store) SaveNewRepo(ctx context.Context, r *Repo) error {
 	if r == nil {
-		return fmt.Errorf("nil repo kaydedilemez")
+		return fmt.Errorf("cannot save nil repo")
 	}
 	now := time.Now().UTC()
 	if r.Status == "" {
@@ -233,11 +233,11 @@ func (s *Store) SaveNewRepo(ctx context.Context, r *Repo) error {
 
 	topicsJSON, err := json.Marshal(nonNilSlice(r.Topics))
 	if err != nil {
-		return fmt.Errorf("topic'ler serileştirilemedi: %w", err)
+		return fmt.Errorf("failed to marshal topics: %w", err)
 	}
 	tagsJSON, err := json.Marshal(nonNilSlice(r.LLMTags))
 	if err != nil {
-		return fmt.Errorf("LLM etiketleri serileştirilemedi: %w", err)
+		return fmt.Errorf("failed to marshal LLM tags: %w", err)
 	}
 
 	var scoredAt any
@@ -247,7 +247,7 @@ func (s *Store) SaveNewRepo(ctx context.Context, r *Repo) error {
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("işlem başlatılamadı: %w", err)
+		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -297,22 +297,22 @@ ON CONFLICT(full_name) DO UPDATE SET
 		formatTime(r.FirstSeenAt), formatTime(r.LastSeenAt), scoredAt,
 	)
 	if err != nil {
-		return fmt.Errorf("repo eklenemedi %q: %w", r.FullName, err)
+		return fmt.Errorf("failed to upsert repo %q: %w", r.FullName, err)
 	}
 
 	const insertSnap = `INSERT INTO repo_snapshots (full_name, stars, forks, recorded_at) VALUES (?, ?, ?, ?)`
 	if _, err := tx.ExecContext(ctx, insertSnap, r.FullName, r.Stars, r.Forks, formatTime(r.LastSeenAt)); err != nil {
-		return fmt.Errorf("%q için ilk anlık görüntü eklenemedi: %w", r.FullName, err)
+		return fmt.Errorf("failed to insert initial snapshot for %q: %w", r.FullName, err)
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("SaveNewRepo işlemi onaylanamadı: %w", err)
+		return fmt.Errorf("failed to commit SaveNewRepo: %w", err)
 	}
 	return nil
 }
 
-// UpdateSeenRepo, kullanıcı inceleme durumunu veya LLM alanlarını ezmeden
-// zaten puanlanmış bir reponun değişken meta verilerini ve hızını yeniler.
+// UpdateSeenRepo refreshes mutable metadata and velocity for an already-scored repo
+// without overwriting user review status or LLM fields.
 func (s *Store) UpdateSeenRepo(ctx context.Context, u RepoSeenUpdate) error {
 	seenAt := u.SeenAt.UTC()
 	if seenAt.IsZero() {
@@ -320,12 +320,12 @@ func (s *Store) UpdateSeenRepo(ctx context.Context, u RepoSeenUpdate) error {
 	}
 	topicsJSON, err := json.Marshal(nonNilSlice(u.Topics))
 	if err != nil {
-		return fmt.Errorf("topic'ler serileştirilemedi: %w", err)
+		return fmt.Errorf("failed to marshal topics: %w", err)
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("işlem başlatılamadı: %w", err)
+		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -359,14 +359,14 @@ WHERE full_name = ?`
 		u.FullName,
 	)
 	if err != nil {
-		return fmt.Errorf("görülen repo güncellenemedi %q: %w", u.FullName, err)
+		return fmt.Errorf("failed to update seen repo %q: %w", u.FullName, err)
 	}
 	rows, _ := res.RowsAffected()
 	if rows == 0 {
 		return fmt.Errorf("repo %q bulunamadı", u.FullName)
 	}
 
-	// Aynı yıldız sayısıyla 10 dakika içinde kaydedilen anlık görüntüleri tekilleştir.
+	// Deduplicate snapshots recorded within 10 minutes with the same star count.
 	var lastStars int
 	var lastRecordedStr string
 	const lastSnapQ = `SELECT stars, recorded_at FROM repo_snapshots WHERE full_name = ? ORDER BY recorded_at DESC, id DESC LIMIT 1`
@@ -379,40 +379,40 @@ WHERE full_name = ?`
 			}
 		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("%q için son anlık görüntü sorgulanamadı: %w", u.FullName, err)
+		return fmt.Errorf("failed to query last snapshot for %q: %w", u.FullName, err)
 	}
 
 	if shouldInsertSnap {
 		const insertSnap = `INSERT INTO repo_snapshots (full_name, stars, forks, recorded_at) VALUES (?, ?, ?, ?)`
 		if _, err := tx.ExecContext(ctx, insertSnap, u.FullName, u.Stars, u.Forks, formatTime(seenAt)); err != nil {
-			return fmt.Errorf("%q için anlık görüntü eklenemedi: %w", u.FullName, err)
+			return fmt.Errorf("failed to insert snapshot for %q: %w", u.FullName, err)
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("UpdateSeenRepo işlemi onaylanamadı: %w", err)
+		return fmt.Errorf("failed to commit UpdateSeenRepo: %w", err)
 	}
 	return nil
 }
 
-// AddSnapshot, bir repo için yıldız/fork anlık görüntüsü ekler.
+// AddSnapshot inserts a star/fork snapshot for a repository.
 func (s *Store) AddSnapshot(ctx context.Context, fullName string, stars, forks int, recordedAt time.Time) error {
 	if recordedAt.IsZero() {
 		recordedAt = time.Now().UTC()
 	}
 	const q = `INSERT INTO repo_snapshots (full_name, stars, forks, recorded_at) VALUES (?, ?, ?, ?)`
 	if _, err := s.db.ExecContext(ctx, q, fullName, stars, forks, formatTime(recordedAt)); err != nil {
-		return fmt.Errorf("%q için anlık görüntü eklenemedi: %w", fullName, err)
+		return fmt.Errorf("failed to insert snapshot for %q: %w", fullName, err)
 	}
 	return nil
 }
 
-// GetSnapshots, bir reponun tüm anlık görüntülerini eskiden yeniye doğru sıralı döndürür.
+// GetSnapshots returns all snapshots for a repository ordered oldest to newest.
 func (s *Store) GetSnapshots(ctx context.Context, fullName string) ([]Snapshot, error) {
 	const q = `SELECT id, full_name, stars, forks, recorded_at FROM repo_snapshots WHERE full_name = ? ORDER BY recorded_at ASC, id ASC`
 	rows, err := s.db.QueryContext(ctx, q, fullName)
 	if err != nil {
-		return nil, fmt.Errorf("%q için anlık görüntüler getirilemedi: %w", fullName, err)
+		return nil, fmt.Errorf("failed to get snapshots for %q: %w", fullName, err)
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -421,41 +421,41 @@ func (s *Store) GetSnapshots(ctx context.Context, fullName string) ([]Snapshot, 
 		var snap Snapshot
 		var recStr string
 		if err := rows.Scan(&snap.ID, &snap.FullName, &snap.Stars, &snap.Forks, &recStr); err != nil {
-			return nil, fmt.Errorf("anlık görüntü okunamadı: %w", err)
+			return nil, fmt.Errorf("failed to scan snapshot: %w", err)
 		}
 		t, err := parseTime(recStr)
 		if err != nil {
-			return nil, fmt.Errorf("anlık görüntü zamanı ayrıştırılamadı %q: %w", recStr, err)
+			return nil, fmt.Errorf("failed to parse snapshot time %q: %w", recStr, err)
 		}
 		snap.RecordedAt = t
 		out = append(out, snap)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("anlık görüntüler yinelenirken hata: %w", err)
+		return nil, fmt.Errorf("error iterating snapshots: %w", err)
 	}
 	return out, nil
 }
 
-// UpdateStatus, bir reponun inceleme durumunu (new, seen, bookmarked, dismissed) günceller.
+// UpdateStatus updates a repository's review status (new, seen, bookmarked, dismissed).
 func (s *Store) UpdateStatus(ctx context.Context, fullName, status string) error {
 	switch status {
 	case StatusNew, StatusSeen, StatusBookmarked, StatusDismissed:
 	default:
-		return fmt.Errorf("geçersiz durum %q", status)
+		return fmt.Errorf("invalid status %q", status)
 	}
 
 	res, err := s.db.ExecContext(ctx, `UPDATE repos SET status = ? WHERE full_name = ?`, status, fullName)
 	if err != nil {
-		return fmt.Errorf("%q için durum güncellenemedi: %w", fullName, err)
+		return fmt.Errorf("failed to update status for %q: %w", fullName, err)
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		return fmt.Errorf("repo %q bulunamadı", fullName)
+		return fmt.Errorf("repo %q not found", fullName)
 	}
 	return nil
 }
 
-// MarkAllNewAsSeen, isteğe bağlı radar/minScore filtresine uyan gürültü olmayan tüm 'new' repoları 'seen' olarak işaretler.
+// MarkAllNewAsSeen marks all non-noise 'new' repositories matching the optional radar/minScore filter as 'seen'.
 func (s *Store) MarkAllNewAsSeen(ctx context.Context, radarName string, minScore int) (int64, error) {
 	where := []string{"status = ?", "is_noise = 0"}
 	args := []any{StatusSeen, StatusNew}
@@ -472,13 +472,13 @@ func (s *Store) MarkAllNewAsSeen(ctx context.Context, radarName string, minScore
 	q := `UPDATE repos SET status = ? WHERE ` + strings.Join(where, " AND ")
 	res, err := s.db.ExecContext(ctx, q, args...)
 	if err != nil {
-		return 0, fmt.Errorf("tüm yeniler görüldü olarak işaretlenemedi: %w", err)
+		return 0, fmt.Errorf("failed to mark all new as seen: %w", err)
 	}
 	n, _ := res.RowsAffected()
 	return n, nil
 }
 
-// ListRepos, depolanan repoları ListFilter'a göre sorgular ve sıralar.
+// ListRepos queries and sorts stored repositories according to ListFilter.
 func (s *Store) ListRepos(ctx context.Context, f ListFilter) ([]Repo, error) {
 	var where []string
 	var args []any
@@ -522,7 +522,7 @@ FROM repos`
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, fmt.Errorf("repolar listelenemedi: %w", err)
+		return nil, fmt.Errorf("failed to list repos: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -530,19 +530,19 @@ FROM repos`
 	for rows.Next() {
 		r, err := scanRepo(rows)
 		if err != nil {
-			return nil, fmt.Errorf("repo okunamadı: %w", err)
+			return nil, fmt.Errorf("failed to scan repo: %w", err)
 		}
 		r.RankScore = ComputeRankScore(r.LLMScore, r.VelocityPerDay)
 		repos = append(repos, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("repolar yinelenirken hata: %w", err)
+		return nil, fmt.Errorf("error iterating repos: %w", err)
 	}
 
 	sortBy := strings.ToLower(strings.TrimSpace(f.SortBy))
 	if sortBy == SortByBalanced {
-		// Önce RankScore'a göre sırala, ardından hız farkları olsa bile tüm alanların liderlerinin adil biçimde
-		// serpiştirilmesi için radar bazlı sıra cezası (konum başına -8.0) uygula.
+		// Sort by RankScore first, then apply a per-radar position penalty (-8.0 per rank) so
+		// leaders from every domain are fairly interleaved despite velocity differences.
 		sort.SliceStable(repos, func(i, j int) bool {
 			if repos[i].RankScore != repos[j].RankScore {
 				return repos[i].RankScore > repos[j].RankScore
@@ -613,16 +613,16 @@ FROM repos`
 	return repos, nil
 }
 
-// UpdateReadmeExcerpt, mevcut bir repo için temizlenmiş README özetini önbelleğe alır.
+// UpdateReadmeExcerpt caches the cleaned README excerpt for an existing repository.
 func (s *Store) UpdateReadmeExcerpt(ctx context.Context, fullName, excerpt string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE repos SET readme_excerpt = ? WHERE full_name = ?`, excerpt, fullName)
 	if err != nil {
-		return fmt.Errorf("readme_excerpt güncellenemedi %q: %w", fullName, err)
+		return fmt.Errorf("failed to update readme_excerpt for %q: %w", fullName, err)
 	}
 	return nil
 }
 
-// ListReposForRescore, yeniden puanlama için depolanan repoları hıza göre sıralı döndürür.
+// ListReposForRescore returns stored repositories ordered by velocity for rescoring.
 func (s *Store) ListReposForRescore(ctx context.Context, radarName string, includeDismissed bool, onlyUnscored bool, limit int) ([]Repo, error) {
 	var where []string
 	var args []any
@@ -655,7 +655,7 @@ FROM repos`
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, fmt.Errorf("yeniden puanlama için repolar listelenemedi: %w", err)
+		return nil, fmt.Errorf("failed to list repos for rescore: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -663,7 +663,7 @@ FROM repos`
 	for rows.Next() {
 		r, err := scanRepo(rows)
 		if err != nil {
-			return nil, fmt.Errorf("yeniden puanlama için repo okunamadı: %w", err)
+			return nil, fmt.Errorf("failed to scan repo for rescore: %w", err)
 		}
 		r.RankScore = ComputeRankScore(r.LLMScore, r.VelocityPerDay)
 		out = append(out, r)
@@ -671,11 +671,11 @@ FROM repos`
 	return out, rows.Err()
 }
 
-// DistinctRadars, SQLite'ta kayıtlı benzersiz radar_name değerlerini sıralı döndürür.
+// DistinctRadars returns the distinct radar_name values stored in SQLite in sorted order.
 func (s *Store) DistinctRadars(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT radar_name FROM repos WHERE radar_name != '' ORDER BY radar_name ASC`)
 	if err != nil {
-		return nil, fmt.Errorf("benzersiz radarlar getirilemedi: %w", err)
+		return nil, fmt.Errorf("failed to get distinct radars: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -690,7 +690,7 @@ func (s *Store) DistinctRadars(ctx context.Context) ([]string, error) {
 	return out, rows.Err()
 }
 
-// GetStats, inceleme durumuna göre toplam repo sayılarını döndürür.
+// GetStats returns aggregate repository counts by review status.
 func (s *Store) GetStats(ctx context.Context) (Stats, error) {
 	const q = `
 SELECT
@@ -703,7 +703,7 @@ SELECT
 FROM repos`
 	var st Stats
 	if err := s.db.QueryRowContext(ctx, q).Scan(&st.Total, &st.New, &st.Seen, &st.Bookmarked, &st.Dismissed, &st.Noise); err != nil {
-		return Stats{}, fmt.Errorf("istatistikler getirilemedi: %w", err)
+		return Stats{}, fmt.Errorf("failed to get stats: %w", err)
 	}
 	return st, nil
 }
@@ -743,21 +743,21 @@ func scanRepo(sc scanner) (Repo, error) {
 	}
 
 	if r.RepoCreatedAt, err = parseTime(createdStr); err != nil {
-		return Repo{}, fmt.Errorf("repo_created_at ayrıştırılamadı %q: %w", createdStr, err)
+		return Repo{}, fmt.Errorf("failed to parse repo_created_at %q: %w", createdStr, err)
 	}
 	if r.RepoPushedAt, err = parseTime(pushedStr); err != nil {
-		return Repo{}, fmt.Errorf("repo_pushed_at ayrıştırılamadı %q: %w", pushedStr, err)
+		return Repo{}, fmt.Errorf("failed to parse repo_pushed_at %q: %w", pushedStr, err)
 	}
 	if r.FirstSeenAt, err = parseTime(firstSeenStr); err != nil {
-		return Repo{}, fmt.Errorf("first_seen_at ayrıştırılamadı %q: %w", firstSeenStr, err)
+		return Repo{}, fmt.Errorf("failed to parse first_seen_at %q: %w", firstSeenStr, err)
 	}
 	if r.LastSeenAt, err = parseTime(lastSeenStr); err != nil {
-		return Repo{}, fmt.Errorf("last_seen_at ayrıştırılamadı %q: %w", lastSeenStr, err)
+		return Repo{}, fmt.Errorf("failed to parse last_seen_at %q: %w", lastSeenStr, err)
 	}
 	if scoredAtStr.Valid && scoredAtStr.String != "" {
 		t, err := parseTime(scoredAtStr.String)
 		if err != nil {
-			return Repo{}, fmt.Errorf("scored_at ayrıştırılamadı %q: %w", scoredAtStr.String, err)
+			return Repo{}, fmt.Errorf("failed to parse scored_at %q: %w", scoredAtStr.String, err)
 		}
 		r.ScoredAt = &t
 	}
@@ -779,7 +779,7 @@ func parseTime(s string) (time.Time, error) {
 			return t.UTC(), nil
 		}
 	}
-	return time.Time{}, fmt.Errorf("desteklenmeyen zaman biçimi: %q", s)
+	return time.Time{}, fmt.Errorf("unsupported time format: %q", s)
 }
 
 func boolToInt(b bool) int {

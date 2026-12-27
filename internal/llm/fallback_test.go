@@ -83,7 +83,7 @@ func TestFallbackScorer3TierCircuitBreaker(t *testing.T) {
 		t.Fatalf("unexpected circuit breaker call counts: s0=%d s1=%d s2=%d s3=%d", s0.calls, s1.calls, s2.calls, s3.calls)
 	}
 	summary := fs.Stats().SummaryLine()
-	if !strings.Contains(summary, "devre dışı:") || !strings.Contains(summary, "401") || !strings.Contains(summary, "429") || strings.Contains(summary, "bad-key-1111") {
+	if !strings.Contains(summary, "circuit open:") || !strings.Contains(summary, "401") || !strings.Contains(summary, "429") || strings.Contains(summary, "bad-key-1111") {
 		t.Fatalf("unexpected SummaryLine (must show masked tripped reasons without leaking raw key): %q", summary)
 	}
 }

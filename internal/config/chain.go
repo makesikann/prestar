@@ -1,9 +1,12 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/makesikann/prestar/internal/i18n"
 )
 
 // AllProviders, desteklenen LLM sağlayıcılarını standart UI sırasıyla listeler.
@@ -96,11 +99,11 @@ func KnownModelCatalog(provider string) []string {
 	}
 }
 
-// ModelQuotaHint, bilinen modeller için okunabilir bir kota/yetenek rozeti döndürür.
+// ModelQuotaHint returns a human-readable quota/capability badge for known models.
 func ModelQuotaHint(provider, model string) string {
 	switch strings.ToLower(strings.TrimSpace(model)) {
 	case "gemini-3.5-flash-lite":
-		return "500 RPD · 15 RPM · 250K TPM (Önerilen)"
+		return i18n.T("500 RPD · 15 RPM · 250K TPM (Recommended)", "500 RPD · 15 RPM · 250K TPM (Önerilen)")
 	case "gemini-3.1-flash-lite":
 		return "500 RPD · 15 RPM · 250K TPM"
 	case "gemini-3.8-flash":
@@ -112,22 +115,22 @@ func ModelQuotaHint(provider, model string) string {
 	case "gemini-2.5-flash-lite":
 		return "20 RPD · 10 RPM · 250K TPM"
 	case "gemini-2.5-flash":
-		return "20 RPD · Eski Varsayılan"
+		return i18n.T("20 RPD · Legacy Default", "20 RPD · Eski Varsayılan")
 	case "gemma-4-31b-it", "gemma-4-26b-a4b-it":
 		return "14.4K RPD · 30 RPM · 16K TPM"
 	case "llama-3.3-70b-versatile":
-		return "Groq 70B Hızlı"
+		return i18n.T("Groq 70B Fast", "Groq 70B Hızlı")
 	case "llama-3.1-8b-instant":
-		return "Groq 8B Yüksek Kota"
+		return i18n.T("Groq 8B High Quota", "Groq 8B Yüksek Kota")
 	case "gpt-4o-mini", "gpt-4.1-mini":
-		return "OpenAI Ekonomik"
+		return i18n.T("OpenAI Budget", "OpenAI Ekonomik")
 	case "claude-3-5-haiku-latest":
 		return "Anthropic Haiku"
 	default:
 		if strings.EqualFold(provider, "ollama") {
-			return "Lokal Ollama (Kota Yok)"
+			return i18n.T("Local Ollama (No Quota)", "Lokal Ollama (Kota Yok)")
 		}
-		return "Özel Model"
+		return i18n.T("Custom Model", "Özel Model")
 	}
 }
 
@@ -148,15 +151,15 @@ type FallbackTarget struct {
 	BaseURL   string
 }
 
-// MaskedKey, hedefin API anahtarının gizlenmiş bir önizlemesini döndürür.
+// MaskedKey returns a masked preview of the target's API key.
 func (t FallbackTarget) MaskedKey() string {
 	if t.Provider == "ollama" {
-		return "lokal"
+		return i18n.T("local", "lokal")
 	}
 	return MaskSecret(t.APIKey)
 }
 
-// Label, "gemini/gemini-3.5-flash-lite#1" gibi kısa bir tanımlayıcı döndürür.
+// Label returns a short identifier such as "gemini/gemini-3.5-flash-lite#1".
 func (t FallbackTarget) Label() string {
 	if t.Provider == "ollama" {
 		return fmt.Sprintf("%s/%s", t.Provider, t.Model)
@@ -164,11 +167,11 @@ func (t FallbackTarget) Label() string {
 	return fmt.Sprintf("%s/%s#%d", t.Provider, t.Model, t.KeyIndex)
 }
 
-// MaskSecret, güvenli terminal ve TUI gösterimi için bir API anahtarını/sırrını gizler.
+// MaskSecret masks an API key/secret for safe terminal and TUI display.
 func MaskSecret(s string) string {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return "(ayarlanmadı)"
+		return i18n.T("(not set)", "(ayarlanmadı)")
 	}
 	if len(s) <= 8 {
 		return "****"
@@ -281,16 +284,16 @@ func (c *Config) setConfigStoredKeys(provider string, keys []string) error {
 		c.LLM.AnthropicAPIKey = primary
 		c.LLM.AnthropicAPIKeys = extras
 	default:
-		return fmt.Errorf("desteklenmeyen anahtar sağlayıcısı: %q", provider)
+		return fmt.Errorf(i18n.T("unsupported key provider: %q", "desteklenmeyen anahtar sağlayıcısı: %q"), provider)
 	}
 	return nil
 }
 
-// AddAPIKey, bir sağlayıcının config.toml içindeki kalıcı havuzuna yeni bir API anahtarı ekler.
+// AddAPIKey appends a new API key to a provider's persistent pool in config.toml.
 func (c *Config) AddAPIKey(provider, key string) (bool, error) {
 	k := strings.TrimSpace(key)
 	if k == "" {
-		return false, fmt.Errorf("API anahtarı boş olamaz")
+		return false, errors.New(i18n.T("API key cannot be empty", "API anahtarı boş olamaz"))
 	}
 	existing := c.ConfigStoredKeys(provider)
 	for _, cur := range existing {
@@ -305,11 +308,11 @@ func (c *Config) AddAPIKey(provider, key string) (bool, error) {
 	return true, nil
 }
 
-// RemoveAPIKeyAt, config içinde saklanan idx (0 tabanlı) konumundaki anahtarı kaldırır.
+// RemoveAPIKeyAt removes the config-stored key at idx (0-based).
 func (c *Config) RemoveAPIKeyAt(provider string, idx int) error {
 	existing := c.ConfigStoredKeys(provider)
 	if idx < 0 || idx >= len(existing) {
-		return fmt.Errorf("geçersiz anahtar indeksi: %d", idx)
+		return fmt.Errorf(i18n.T("invalid key index: %d", "geçersiz anahtar indeksi: %d"), idx)
 	}
 	next := append([]string{}, existing[:idx]...)
 	next = append(next, existing[idx+1:]...)
@@ -437,7 +440,7 @@ func (c *Config) SetProviderModels(provider string, models []string) error {
 	case "ollama":
 		c.LLM.OllamaModels = clean
 	default:
-		return fmt.Errorf("desteklenmeyen sağlayıcı: %q", provider)
+		return fmt.Errorf(i18n.T("unsupported provider: %q", "desteklenmeyen sağlayıcı: %q"), provider)
 	}
 	if strings.EqualFold(c.LLM.Provider, p) && len(clean) > 0 {
 		c.LLM.Model = clean[0]

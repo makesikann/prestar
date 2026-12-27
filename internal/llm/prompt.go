@@ -15,10 +15,12 @@ const ruthlessCalibrationRubric = `STRICT SCORE CALIBRATION & HARD CEILINGS (eli
 - 10 (Generational <1%): Category-defining foundational software. Almost never award a 10.`
 
 func resolveLangLabel(summaryLang string) string {
-	if strings.EqualFold(strings.TrimSpace(summaryLang), "english") || strings.EqualFold(strings.TrimSpace(summaryLang), "en") {
+	switch strings.ToLower(strings.TrimSpace(summaryLang)) {
+	case "tr", "turkish", "tr-tr", "türkçe", "turkce":
+		return "Turkish"
+	default:
 		return "English"
 	}
-	return "Turkish"
 }
 
 func buildSystemPrompt(summaryLang string) string {

@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/makesikann/prestar/internal/config"
 	"github.com/makesikann/prestar/internal/github"
+	"github.com/makesikann/prestar/internal/i18n"
 	"github.com/makesikann/prestar/internal/llm"
 	"github.com/makesikann/prestar/internal/scanner"
 	"github.com/makesikann/prestar/internal/store"
@@ -101,7 +102,7 @@ func NewExploreModelWithPath(cfgPath string, cfg *config.Config, st *store.Store
 	sp.Spinner = spinner.Dot
 
 	ti := textinput.New()
-	ti.Placeholder = "repo, dil, özet veya etiket ara..."
+	ti.Placeholder = i18n.T("search repo, language, summary or tag...", "repo, dil, özet veya etiket ara...")
 	ti.CharLimit = 64
 	ti.Width = 34
 
@@ -234,12 +235,13 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.settings.Done {
 			m.inSettings = false
 			m.cfg = m.settings.Config()
+			i18n.SetLanguage(m.cfg.Language)
 			m.minScore = m.cfg.Defaults.MinScore
 			m.radarNames = collectRadarList(m.cfg, m.store)
 			if m.radarIdx >= len(m.radarNames) {
 				m.radarIdx = 0
 			}
-			m.toast = "Ayarlar güncellendi ve canlı uygulandı"
+			m.toast = i18n.T("Settings updated and applied live", "Ayarlar güncellendi ve canlı uygulandı")
 			return m, m.loadReposCmd()
 		}
 		return m, cmd
@@ -270,9 +272,9 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.errMsg = ""
 		if msg.autoNoLLM {
-			m.toast = fmt.Sprintf("Tarama tamamlandı: %d yeni aday (sinyal + ivme)", len(msg.report.NewQualified))
+			m.toast = fmt.Sprintf(i18n.T("Scan finished: %d new candidates (signals + velocity)", "Tarama tamamlandı: %d yeni aday (sinyal + ivme)"), len(msg.report.NewQualified))
 		} else {
-			m.toast = fmt.Sprintf("Tarama tamamlandı: %d yeni aday (RPD: %d)", len(msg.report.NewQualified), msg.report.LLMRequests)
+			m.toast = fmt.Sprintf(i18n.T("Scan finished: %d new candidates (RPD: %d)", "Tarama tamamlandı: %d yeni aday (RPD: %d)"), len(msg.report.NewQualified), msg.report.LLMRequests)
 		}
 		return m, m.loadReposCmd()
 	case rescoreFinishedMsg:
@@ -282,7 +284,7 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.errMsg = ""
-		m.toast = fmt.Sprintf("Puansız kayıtlar puanlandı: %d/%d repo (RPD: %d)", msg.report.Rescored, msg.report.TotalSelected, msg.report.LLMRequests)
+		m.toast = fmt.Sprintf(i18n.T("Unscored entries scored: %d/%d repos (RPD: %d)", "Puansız kayıtlar puanlandı: %d/%d repo (RPD: %d)"), msg.report.Rescored, msg.report.TotalSelected, msg.report.LLMRequests)
 		return m, m.loadReposCmd()
 	case tea.KeyMsg:
 		if m.searching {
@@ -316,7 +318,7 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.searchInput.Value() != "" {
 				m.searchInput.SetValue("")
 				m.applySearchFilter()
-				m.toast = "Arama filtresi temizlendi"
+				m.toast = i18n.T("Search filter cleared", "Arama filtresi temizlendi")
 				return m, nil
 			}
 			return m, tea.Quit
@@ -350,7 +352,7 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "s":
 			m.sortIdx = (m.sortIdx + 1) % len(sortModes)
 			m.cursor = 0
-			m.toast = "Sıralama: " + sortModes[m.sortIdx]
+			m.toast = i18n.T("Sort: ", "Sıralama: ") + sortModes[m.sortIdx]
 			return m, m.loadReposCmd()
 		case "f":
 			m.radarIdx = (m.radarIdx + 1) % len(m.radarNames)
@@ -358,7 +360,7 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.loadReposCmd()
 		case "m":
 			if m.isSignalsMode() && !m.hasScoredRepos() {
-				m.toast = "sinyal modunda puan barajı kullanılmıyor (ivme ve sinyaller aktif)"
+				m.toast = i18n.T("Score threshold is disabled in signals mode (velocity and signals active)", "sinyal modunda puan barajı kullanılmıyor (ivme ve sinyaller aktif)")
 				return m, nil
 			}
 			nextMin := minScores[0]
@@ -370,7 +372,7 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.minScore = nextMin
 			m.cursor = 0
-			m.toast = fmt.Sprintf("Minimum puan barajı: >= %d/10", m.minScore)
+			m.toast = fmt.Sprintf(i18n.T("Minimum score threshold: >= %d/10", "Minimum puan barajı: >= %d/10"), m.minScore)
 			return m, m.loadReposCmd()
 		case "b":
 			if len(m.repos) > 0 {
@@ -390,10 +392,10 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if len(m.repos) > 0 {
 				cur := m.repos[m.cursor]
 				nextStatus := store.StatusDismissed
-				msgText := fmt.Sprintf("Gizlendi: %s (GİZLİ sekmesinde)", cur.FullName)
+				msgText := fmt.Sprintf(i18n.T("Dismissed: %s (in DISMISSED tab)", "Gizlendi: %s (GİZLİ sekmesinde)"), cur.FullName)
 				if cur.Status == store.StatusDismissed {
 					nextStatus = store.StatusNew
-					msgText = fmt.Sprintf("Geri alındı (YENİ): %s", cur.FullName)
+					msgText = fmt.Sprintf(i18n.T("Restored (NEW): %s", "Geri alındı (YENİ): %s"), cur.FullName)
 				}
 				if err := m.store.UpdateStatus(context.Background(), cur.FullName, nextStatus); err != nil {
 					m.errMsg = err.Error()
@@ -409,15 +411,15 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				switch cur.Status {
 				case store.StatusNew:
 					nextStatus = store.StatusSeen
-					msgText = fmt.Sprintf("Okundu: %s (TÜMÜ sekmesinde)", cur.FullName)
+					msgText = fmt.Sprintf(i18n.T("Marked read: %s (in ALL tab)", "Okundu: %s (TÜMÜ sekmesinde)"), cur.FullName)
 				case store.StatusSeen:
 					nextStatus = store.StatusNew
-					msgText = fmt.Sprintf("Okunmadı (YENİ): %s", cur.FullName)
+					msgText = fmt.Sprintf(i18n.T("Marked unread (NEW): %s", "Okunmadı (YENİ): %s"), cur.FullName)
 				case store.StatusDismissed:
 					nextStatus = store.StatusNew
-					msgText = fmt.Sprintf("Geri alındı (YENİ): %s", cur.FullName)
+					msgText = fmt.Sprintf(i18n.T("Restored (NEW): %s", "Geri alındı (YENİ): %s"), cur.FullName)
 				default:
-					m.toast = "Favori repo — favoriden çıkarmak için 'b' kullanın"
+					m.toast = i18n.T("Bookmarked repo — press 'b' to remove bookmark", "Favori repo — favoriden çıkarmak için 'b' kullanın")
 					return m, nil
 				}
 				if err := m.store.UpdateStatus(context.Background(), cur.FullName, nextStatus); err != nil {
@@ -448,10 +450,10 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				marked = n
 			}
 			if marked == 0 {
-				m.toast = "Okunmamış yeni repo yok"
+				m.toast = i18n.T("No unread new repos", "Okunmamış yeni repo yok")
 				return m, nil
 			}
-			m.toast = fmt.Sprintf("%d repo okundu olarak işaretlendi (TÜMÜ sekmesinde)", marked)
+			m.toast = fmt.Sprintf(i18n.T("%d repos marked read (in ALL tab)", "%d repo okundu olarak işaretlendi (TÜMÜ sekmesinde)"), marked)
 			return m, m.loadReposCmd()
 		case "enter", "o":
 			if len(m.repos) > 0 {
@@ -469,10 +471,10 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.errMsg = err.Error()
 						return m, nil
 					}
-					m.toast = "Tarayıcıda açıldı (okundu): " + cur.FullName
+					m.toast = i18n.T("Opened in browser (read): ", "Tarayıcıda açıldı (okundu): ") + cur.FullName
 					return m, m.loadReposCmd()
 				}
-				m.toast = "Tarayıcıda açıldı: " + cur.FullName
+				m.toast = i18n.T("Opened in browser: ", "Tarayıcıda açıldı: ") + cur.FullName
 			}
 		case "c":
 			m.settings = NewSettingsModel(m.cfgPath, m.cfg, true)
@@ -483,13 +485,13 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "u":
 			if !m.scanning {
 				m.scanning = true
-				m.toast = "Sadece puansız ([--]) kayıtlar puanlanıyor..."
+				m.toast = i18n.T("Scoring only unscored ([--]) entries...", "Sadece puansız ([--]) kayıtlar puanlanıyor...")
 				return m, tea.Batch(m.spinner.Tick, m.runUnscoredRescoreCmd())
 			}
 		case "r":
 			if !m.scanning {
 				m.scanning = true
-				m.toast = "Tarama başlatıldı..."
+				m.toast = i18n.T("Scan started...", "Tarama başlatıldı...")
 				return m, tea.Batch(m.spinner.Tick, m.runScanCmd())
 			}
 		}
@@ -512,18 +514,18 @@ func (m ExploreModel) View() string {
 			tabs = append(tabs, tuiTabInactive.Render(label))
 		}
 	}
-	radarLabel := "tümü"
+	radarLabel := i18n.T("all", "tümü")
 	if m.radarNames[m.radarIdx] != "" {
 		radarLabel = m.radarNames[m.radarIdx]
 	}
 	var metaBar string
 	if m.isSignalsMode() {
-		metaBar = fmt.Sprintf("radar:%s · sıra:%s · sinyal · (%d)", radarLabel, sortModes[m.sortIdx], len(m.repos))
+		metaBar = fmt.Sprintf(i18n.T("radar:%s · sort:%s · signals · (%d)", "radar:%s · sıra:%s · sinyal · (%d)"), radarLabel, sortModes[m.sortIdx], len(m.repos))
 	} else {
-		metaBar = fmt.Sprintf("radar:%s · sıra:%s · ai:%d+ · (%d)", radarLabel, sortModes[m.sortIdx], m.minScore, len(m.repos))
+		metaBar = fmt.Sprintf(i18n.T("radar:%s · sort:%s · ai:%d+ · (%d)", "radar:%s · sıra:%s · ai:%d+ · (%d)"), radarLabel, sortModes[m.sortIdx], m.minScore, len(m.repos))
 	}
 	if !m.searching && m.searchInput.Value() != "" {
-		metaBar += fmt.Sprintf(" · ara:%q", m.searchInput.Value())
+		metaBar += fmt.Sprintf(i18n.T(" · search:%q", " · ara:%q"), m.searchInput.Value())
 	}
 	header := fmt.Sprintf("%s  %s  %s",
 		tuiHeaderStyle.Render("prestar"),
@@ -545,15 +547,18 @@ func (m ExploreModel) View() string {
 	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, leftPane, rightPane) + "\n")
 
 	if m.searching {
-		b.WriteString("/ " + m.searchInput.View() + "  " + tuiDim.Render("(Enter: uygula · Esc: temizle)") + "\n")
+		b.WriteString("/ " + m.searchInput.View() + "  " + tuiDim.Render(i18n.T("(Enter: apply · Esc: clear)", "(Enter: uygula · Esc: temizle)")) + "\n")
 	} else if m.scanning {
-		b.WriteString(m.spinner.View() + " Tarama çalışıyor...\n")
+		b.WriteString(m.spinner.View() + " " + i18n.T("Scanning...", "Tarama çalışıyor...") + "\n")
 	} else if m.errMsg != "" {
-		b.WriteString(tuiErrStyle.Render("Hata: "+m.errMsg) + "\n")
+		b.WriteString(tuiErrStyle.Render(i18n.T("Error: ", "Hata: ")+m.errMsg) + "\n")
 	} else if m.toast != "" {
 		b.WriteString(tuiToastStyle.Render(m.toast) + "\n")
 	}
-	b.WriteString(tuiDim.Render("↑/↓ · 1-4:sekme · o:aç(okundu) · v:okundu · A:tümü okundu · b:favori · x:gizle · /:ara · m:baraj · f:radar · s:sıra · r:tara · u:puanla · c:ayar · q:çık"))
+	b.WriteString(tuiDim.Render(i18n.T(
+		"↑/↓ · 1-4:tab · o:open(read) · v:read · A:read all · b:bookmark · x:dismiss · /:search · m:min · f:radar · s:sort · r:scan · u:score · c:settings · q:quit",
+		"↑/↓ · 1-4:sekme · o:aç(okundu) · v:okundu · A:tümü okundu · b:favori · x:gizle · /:ara · m:baraj · f:radar · s:sıra · r:tara · u:puanla · c:ayar · q:çık",
+	)))
 	return b.String()
 }
 
@@ -587,9 +592,15 @@ func formatVelocityTag(vel float64) string {
 func (m ExploreModel) renderLeftPane(maxW, maxH int) string {
 	if len(m.repos) == 0 {
 		if m.searchInput.Value() != "" {
-			return tuiDim.Render(fmt.Sprintf("%q aramasıyla eşleşen aday yok.\nEsc ile filtreyi temizleyebilirsiniz.", m.searchInput.Value()))
+			return tuiDim.Render(fmt.Sprintf(i18n.T(
+				"No candidates matching %q.\nPress Esc to clear the filter.",
+				"%q aramasıyla eşleşen aday yok.\nEsc ile filtreyi temizleyebilirsiniz.",
+			), m.searchInput.Value()))
 		}
-		return tuiDim.Render(fmt.Sprintf("Aday bulunamadı (min puan: %d+).\n'm' ile barajı düşürebilir veya 'r' ile tarama başlatabilirsiniz.", m.minScore))
+		return tuiDim.Render(fmt.Sprintf(i18n.T(
+			"No candidates found (min score: %d+).\nPress 'm' to lower threshold or 'r' to start a scan.",
+			"Aday bulunamadı (min puan: %d+).\n'm' ile barajı düşürebilir veya 'r' ile tarama başlatabilirsiniz.",
+		), m.minScore))
 	}
 	start := 0
 	if m.cursor >= maxH {
@@ -644,7 +655,7 @@ func (m ExploreModel) renderLeftPane(maxW, maxH int) string {
 
 func (m ExploreModel) renderRightPane(maxW int) string {
 	if len(m.repos) == 0 || m.cursor >= len(m.repos) {
-		return tuiDim.Render("Detayları görmek için bir repo seçin.")
+		return tuiDim.Render(i18n.T("Select a repo to view details.", "Detayları görmek için bir repo seçin."))
 	}
 	r := m.repos[m.cursor]
 	wrapW := maxInt(32, maxW)
@@ -672,7 +683,7 @@ func (m ExploreModel) renderRightPane(maxW int) string {
 			r.Stars, formatVelocityTag(r.VelocityPerDay), r.VelocitySource, lang, lic))
 	} else {
 		scoreBadge := formatScorePill(r)
-		b.WriteString(fmt.Sprintf("Puan: %s · ★ %d %s (%s) · %s · %s\n",
+		b.WriteString(fmt.Sprintf(i18n.T("Score: %s · ★ %d %s (%s) · %s · %s\n", "Puan: %s · ★ %d %s (%s) · %s · %s\n"),
 			scoreBadge, r.Stars, formatVelocityTag(r.VelocityPerDay), r.VelocitySource, lang, lic))
 	}
 
@@ -680,12 +691,12 @@ func (m ExploreModel) renderRightPane(maxW int) string {
 	if r.HasCI {
 		sigs = append(sigs, tuiBadgeOK.Render("✓ CI"))
 	} else {
-		sigs = append(sigs, tuiDim.Render("· CI yok"))
+		sigs = append(sigs, tuiDim.Render(i18n.T("· no CI", "· CI yok")))
 	}
 	if r.HasRelease {
 		sigs = append(sigs, tuiBadgeOK.Render("✓ Release/Tag"))
 	} else {
-		sigs = append(sigs, tuiDim.Render("· Release yok"))
+		sigs = append(sigs, tuiDim.Render(i18n.T("· no release", "· Release yok")))
 	}
 	if r.GoodFirstIssues > 0 {
 		sigs = append(sigs, tuiBadgeGFI.Render(fmt.Sprintf("★ GFI: %d", r.GoodFirstIssues)))
@@ -693,11 +704,11 @@ func (m ExploreModel) renderRightPane(maxW int) string {
 	sigs = append(sigs, tuiDim.Render("radar:"+r.RadarName))
 	switch r.Status {
 	case store.StatusSeen:
-		sigs = append(sigs, tuiDim.Render("okundu"))
+		sigs = append(sigs, tuiDim.Render(i18n.T("read", "okundu")))
 	case store.StatusBookmarked:
-		sigs = append(sigs, tuiScore9.Render("favori"))
+		sigs = append(sigs, tuiScore9.Render(i18n.T("bookmarked", "favori")))
 	case store.StatusDismissed:
-		sigs = append(sigs, tuiErrStyle.Render("gizli"))
+		sigs = append(sigs, tuiErrStyle.Render(i18n.T("dismissed", "gizli")))
 	}
 	b.WriteString(strings.Join(sigs, "  ") + "\n")
 	if r.ScoredAt == nil {
@@ -705,30 +716,30 @@ func (m ExploreModel) renderRightPane(maxW int) string {
 		if !r.RepoPushedAt.IsZero() {
 			pushed = r.RepoPushedAt.Format("2006-01-02")
 		}
-		b.WriteString(tuiDim.Render(fmt.Sprintf("Fork: %d · Açık Issue: %d · Son Commit: %s", r.Forks, r.OpenIssues, pushed)) + "\n")
+		b.WriteString(tuiDim.Render(fmt.Sprintf(i18n.T("Forks: %d · Open Issues: %d · Last Push: %s", "Fork: %d · Açık Issue: %d · Son Commit: %s"), r.Forks, r.OpenIssues, pushed)) + "\n")
 	}
 	b.WriteString("\n")
 
 	if r.LLMSummary != "" {
-		b.WriteString(tuiSectionHead.Render("Özet:") + "\n" + wrapStyle.Render(r.LLMSummary) + "\n\n")
+		b.WriteString(tuiSectionHead.Render(i18n.T("Summary:", "Özet:")) + "\n" + wrapStyle.Render(r.LLMSummary) + "\n\n")
 	} else if r.Description != "" {
-		b.WriteString(tuiSectionHead.Render("Açıklama:") + "\n" + wrapStyle.Render(r.Description) + "\n\n")
+		b.WriteString(tuiSectionHead.Render(i18n.T("Description:", "Açıklama:")) + "\n" + wrapStyle.Render(r.Description) + "\n\n")
 	}
 	if r.LLMWhyNotable != "" {
-		b.WriteString(tuiSectionHead.Render("Neden Önemli:") + "\n" + wrapStyle.Render(r.LLMWhyNotable) + "\n\n")
+		b.WriteString(tuiSectionHead.Render(i18n.T("Why Notable:", "Neden Önemli:")) + "\n" + wrapStyle.Render(r.LLMWhyNotable) + "\n\n")
 	}
 	if r.ScoredAt == nil && strings.TrimSpace(r.ReadmeExcerpt) != "" {
 		if preview := previewReadmeLines(r.ReadmeExcerpt, 10, 620); preview != "" {
-			b.WriteString(tuiSectionHead.Render("README Önizlemesi:") + "\n" + wrapStyle.Render(preview) + "\n\n")
+			b.WriteString(tuiSectionHead.Render(i18n.T("README Preview:", "README Önizlemesi:")) + "\n" + wrapStyle.Render(preview) + "\n\n")
 		}
 	}
 	if len(r.LLMTags) > 0 {
-		b.WriteString(tuiDim.Render("Etiketler: " + strings.Join(r.LLMTags, ", ")))
+		b.WriteString(tuiDim.Render(i18n.T("Tags: ", "Etiketler: ") + strings.Join(r.LLMTags, ", ")))
 	} else if r.ScoredAt == nil && len(r.Topics) > 0 {
-		b.WriteString(tuiDim.Render("Konular: "+strings.Join(r.Topics, ", ")) + "\n")
+		b.WriteString(tuiDim.Render(i18n.T("Topics: ", "Konular: ")+strings.Join(r.Topics, ", ")) + "\n")
 	}
 	if r.ScoredAt == nil && !signalsMode {
-		b.WriteString("\n" + tuiDim.Render("İpucu: Bu adayı puanlamak için 'u' kullanabilirsiniz."))
+		b.WriteString("\n" + tuiDim.Render(i18n.T("Tip: Press 'u' to score this candidate.", "İpucu: Bu adayı puanlamak için 'u' kullanabilirsiniz.")))
 	}
 	return b.String()
 }
@@ -779,13 +790,13 @@ func maxInt(a, b int) int {
 func statusTabLabel(status string) string {
 	switch status {
 	case store.StatusNew:
-		return "YENİ"
+		return i18n.T("NEW", "YENİ")
 	case store.StatusBookmarked:
-		return "FAVORİ"
+		return i18n.T("BOOKMARKED", "FAVORİ")
 	case "all":
-		return "TÜMÜ"
+		return i18n.T("ALL", "TÜMÜ")
 	case store.StatusDismissed:
-		return "GİZLİ"
+		return i18n.T("DISMISSED", "GİZLİ")
 	default:
 		return strings.ToUpper(status)
 	}

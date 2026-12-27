@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/makesikann/prestar/internal/config"
+	"github.com/makesikann/prestar/internal/i18n"
 )
 
 // FallbackStats çalışma zamanı RPD dağılımını ve devre kesici olaylarını tutar.
@@ -40,9 +41,9 @@ func (s FallbackStats) SummaryLine() string {
 	line := strings.Join(parts, ", ")
 	if s.FallbacksTriggered > 0 {
 		if line != "" {
-			line += fmt.Sprintf(" · fallback: %d geçiş", s.FallbacksTriggered)
+			line += fmt.Sprintf(i18n.T(" · fallback: %d transitions", " · fallback: %d geçiş"), s.FallbacksTriggered)
 		} else {
-			line = fmt.Sprintf("fallback: %d geçiş (tüm hedefler tükendi)", s.FallbacksTriggered)
+			line = fmt.Sprintf(i18n.T("fallback: %d transitions (all targets exhausted)", "fallback: %d geçiş (tüm hedefler tükendi)"), s.FallbacksTriggered)
 		}
 	}
 	if len(s.TrippedReasons) > 0 {
@@ -55,7 +56,7 @@ func (s FallbackStats) SummaryLine() string {
 		for _, k := range tKeys {
 			tParts = append(tParts, fmt.Sprintf("%s (%s)", k, s.TrippedReasons[k]))
 		}
-		trippedLine := "devre dışı: " + strings.Join(tParts, ", ")
+		trippedLine := i18n.T("circuit open: ", "devre dışı: ") + strings.Join(tParts, ", ")
 		if line != "" {
 			line += " · " + trippedLine
 		} else {
@@ -227,9 +228,9 @@ func (f *FallbackScorer) Score(ctx context.Context, in ScoreInput) (ScoreResult,
 	}
 
 	if len(errs) == 0 {
-		return ScoreResult{}, fmt.Errorf("tüm LLM fallback hedefleri devre kesici tarafından devre dışı bırakıldı")
+		return ScoreResult{}, fmt.Errorf("%s", i18n.T("all LLM fallback targets were disabled by the circuit breaker", "tüm LLM fallback hedefleri devre kesici tarafından devre dışı bırakıldı"))
 	}
-	return ScoreResult{}, fmt.Errorf("tüm LLM fallback zinciri tükendi (%s)", strings.Join(errs, " | "))
+	return ScoreResult{}, fmt.Errorf(i18n.T("entire LLM fallback chain exhausted (%s)", "tüm LLM fallback zinciri tükendi (%s)"), strings.Join(errs, " | "))
 }
 
 func (f *FallbackScorer) ScoreMulti(ctx context.Context, inputs []ScoreInput) (map[string]ScoreResult, error) {
@@ -285,9 +286,9 @@ func (f *FallbackScorer) ScoreMulti(ctx context.Context, inputs []ScoreInput) (m
 	}
 
 	if len(errs) == 0 {
-		return nil, fmt.Errorf("tüm LLM fallback hedefleri devre kesici tarafından devre dışı bırakıldı")
+		return nil, fmt.Errorf("%s", i18n.T("all LLM fallback targets were disabled by the circuit breaker", "tüm LLM fallback hedefleri devre kesici tarafından devre dışı bırakıldı"))
 	}
-	return nil, fmt.Errorf("tüm LLM fallback zinciri tükendi (%s)", strings.Join(errs, " | "))
+	return nil, fmt.Errorf(i18n.T("entire LLM fallback chain exhausted (%s)", "tüm LLM fallback zinciri tükendi (%s)"), strings.Join(errs, " | "))
 }
 
 func (f *FallbackScorer) isTripped(t config.FallbackTarget) bool {
@@ -319,9 +320,9 @@ func (f *FallbackScorer) tripOnError(t config.FallbackTarget, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	// Yerel Ollama erişilemezse -> tüm ollama sağlayıcısını hemen devre dışı bırak.
+	// Local Ollama unreachable -> trip entire ollama provider immediately.
 	if t.Provider == "ollama" && isConnectionRefused(err) {
-		f.trippedProvider["ollama"] = "bağlantı reddedildi (Ollama kapalı)"
+		f.trippedProvider["ollama"] = i18n.T("connection refused (Ollama offline)", "bağlantı reddedildi (Ollama kapalı)")
 		return
 	}
 
@@ -331,27 +332,27 @@ func (f *FallbackScorer) tripOnError(t config.FallbackTarget, err error) {
 		switch {
 		case httpErr.StatusCode == http.StatusUnauthorized ||
 			(httpErr.StatusCode == http.StatusForbidden && (strings.Contains(bodyLower, "api_key_invalid") || strings.Contains(bodyLower, "invalid api key") || strings.Contains(bodyLower, "permission"))):
-			// Geçersiz anahtar -> bu sağlayıcının TÜM modellerinde devre dışı bırak!
+			// Invalid key -> trip across ALL models for this provider.
 			if t.APIKey != "" {
-				f.trippedKey[t.Provider+"|"+t.APIKey] = fmt.Sprintf("HTTP %d geçersiz anahtar", httpErr.StatusCode)
+				f.trippedKey[t.Provider+"|"+t.APIKey] = fmt.Sprintf(i18n.T("HTTP %d invalid key", "HTTP %d geçersiz anahtar"), httpErr.StatusCode)
 			} else {
 				f.trippedTarget[targetKey(t)] = fmt.Sprintf("HTTP %d", httpErr.StatusCode)
 			}
 		case httpErr.StatusCode == http.StatusNotFound ||
 			(httpErr.StatusCode == http.StatusBadRequest && (strings.Contains(bodyLower, "not found") || strings.Contains(bodyLower, "not supported") || strings.Contains(bodyLower, "does not exist"))):
-			// Bilinmeyen/desteklenmeyen model -> bu sağlayıcının TÜM anahtarlarında devre dışı bırak!
-			f.trippedModel[t.Provider+"|"+t.Model] = fmt.Sprintf("HTTP %d model desteklenmiyor", httpErr.StatusCode)
+			// Unknown/unsupported model -> trip across ALL keys for this provider.
+			f.trippedModel[t.Provider+"|"+t.Model] = fmt.Sprintf(i18n.T("HTTP %d model unsupported", "HTTP %d model desteklenmiyor"), httpErr.StatusCode)
 		case httpErr.StatusCode == http.StatusTooManyRequests || httpErr.StatusCode >= 500:
-			// Kota/RPD/RPM veya sunucu hatası -> yalnızca bu (Sağlayıcı, Model, Anahtar) kovasını devre dışı bırak.
-			f.trippedTarget[targetKey(t)] = fmt.Sprintf("HTTP %d kota/sunucu sınırı", httpErr.StatusCode)
+			// Quota/RPD/RPM or server error -> trip only this (Provider, Model, Key) bucket.
+			f.trippedTarget[targetKey(t)] = fmt.Sprintf(i18n.T("HTTP %d quota/server limit", "HTTP %d kota/sunucu sınırı"), httpErr.StatusCode)
 		}
 		return
 	}
 
-	// Ağ zaman aşımı veya bağlantı hatası -> bu hedefi çalışmanın geri kalanında devre dışı bırak.
+	// Network timeout or connection error -> trip this target for the rest of the run.
 	var netErr net.Error
 	if errors.As(err, &netErr) || isConnectionRefused(err) {
-		f.trippedTarget[targetKey(t)] = "ağ hatası"
+		f.trippedTarget[targetKey(t)] = i18n.T("network error", "ağ hatası")
 	}
 }
 

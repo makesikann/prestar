@@ -9,12 +9,12 @@ import (
 )
 
 const (
-	maxBooleanOperators = 5 // GitHub Arama, (OR + NOT) sayısı 5'i aşarsa sessizce 0 sonuç döndürür.
-	maxServerNotTerms   = 2 // GraphQL'e en fazla 2 NOT terimi eklenir; kalanların tümünü Go filtresi uygular.
+	maxBooleanOperators = 5 // GitHub Search silently returns 0 results if (OR + NOT) exceeds 5.
+	maxServerNotTerms   = 2 // At most 2 NOT terms are sent to GraphQL; Go filtering applies the rest.
 )
 
-// BuildSearchQueries, bir radar için bir veya daha fazla GitHub arama sorgusu oluşturur.
-// OR ve NOT operatörleri toplamında GitHub'ın 5 mantıksal operatör sınırına kesinlikle uyar.
+// BuildSearchQueries builds one or more GitHub search queries for a radar.
+// Strictly respects GitHub's 5 boolean operator limit across OR and NOT operators.
 func BuildSearchQueries(r config.RadarConfig, now time.Time) []string {
 	var base []string
 	base = append(base, "fork:false", "archived:false")
@@ -73,7 +73,7 @@ func BuildSearchQueries(r config.RadarConfig, now time.Time) []string {
 		return []string{baseStr}
 	}
 
-	// Sunucu tarafı NOT terimlerini yalnızca en az bir pozitif terim bulunduğunda ekle.
+	// Only append server-side NOT terms when at least one positive term is present.
 	var notParts []string
 	for _, ex := range r.ExcludeKeywords {
 		if len(notParts) >= maxServerNotTerms {
@@ -93,8 +93,8 @@ func BuildSearchQueries(r config.RadarConfig, now time.Time) []string {
 		sortSuffix = " " + sortQual
 	}
 
-	// Sorgu parçası başına izin verilen kalan OR operatörü = 5 - len(notParts).
-	// N pozitif terim (N - 1) OR operatörü gerektirdiğinden maxChunkTerms = (5 - len(notParts)) + 1.
+	// Remaining OR operators allowed per query chunk = 5 - len(notParts).
+	// N positive terms require (N - 1) OR operators, so maxChunkTerms = (5 - len(notParts)) + 1.
 	maxChunkTerms := (maxBooleanOperators - len(notParts)) + 1
 	if maxChunkTerms < 1 {
 		maxChunkTerms = 1

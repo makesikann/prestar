@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/makesikann/prestar/internal/i18n"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -142,7 +144,7 @@ func (r RadarConfig) EffectiveBatchSize() int {
 
 func baseDefaults() *Config {
 	return &Config{
-		Language: "turkish",
+		Language: i18n.LangEnglish,
 		LLM: LLMConfig{
 			Provider:              "gemini",
 			FallbackProviders:     DefaultFallbackProviders(),
@@ -185,7 +187,7 @@ func GlobalDir() (string, error) {
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", fmt.Errorf("ev dizini çözümlenemedi: %w", err)
+		return "", fmt.Errorf(i18n.T("cannot resolve home directory: %w", "ev dizini çözümlenemedi: %w"), err)
 	}
 	return filepath.Join(home, ".config", "prestar"), nil
 }
@@ -218,13 +220,13 @@ func ResolvePath(explicitPath string) (string, bool, error) {
 		if os.IsNotExist(err) {
 			return explicitPath, false, nil
 		}
-		return "", false, fmt.Errorf("yapılandırma dosyası kontrol edilemedi %q: %w", explicitPath, err)
+		return "", false, fmt.Errorf(i18n.T("cannot check config file %q: %w", "yapılandırma dosyası kontrol edilemedi %q: %w"), explicitPath, err)
 	}
 
 	if _, err := os.Stat(LocalConfigName); err == nil {
 		return LocalConfigName, true, nil
 	} else if !os.IsNotExist(err) {
-		return "", false, fmt.Errorf("yerel yapılandırma dosyası kontrol edilemedi %q: %w", LocalConfigName, err)
+		return "", false, fmt.Errorf(i18n.T("cannot check local config file %q: %w", "yerel yapılandırma dosyası kontrol edilemedi %q: %w"), LocalConfigName, err)
 	}
 
 	globalPath, err := GlobalConfigPath()
@@ -236,7 +238,7 @@ func ResolvePath(explicitPath string) (string, bool, error) {
 	} else if os.IsNotExist(err) {
 		return globalPath, false, nil
 	} else {
-		return "", false, fmt.Errorf("global yapılandırma dosyası kontrol edilemedi %q: %w", globalPath, err)
+		return "", false, fmt.Errorf(i18n.T("cannot check global config file %q: %w", "global yapılandırma dosyası kontrol edilemedi %q: %w"), globalPath, err)
 	}
 }
 
@@ -252,12 +254,12 @@ func Load(explicitPath string) (*Config, string, bool, error) {
 
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, path, true, fmt.Errorf("yapılandırma okunamadı %q: %w", path, err)
+		return nil, path, true, fmt.Errorf(i18n.T("cannot read config %q: %w", "yapılandırma okunamadı %q: %w"), path, err)
 	}
 
 	cfg := baseDefaults()
 	if err := toml.Unmarshal(data, cfg); err != nil {
-		return nil, path, true, fmt.Errorf("yapılandırma ayrıştırılamadı %q: %w", path, err)
+		return nil, path, true, fmt.Errorf(i18n.T("cannot parse config %q: %w", "yapılandırma ayrıştırılamadı %q: %w"), path, err)
 	}
 	if cfg.Radars == nil {
 		cfg.Radars = map[string]RadarConfig{}
@@ -291,7 +293,7 @@ func Load(explicitPath string) (*Config, string, bool, error) {
 // Save, yapılandırmayı TOML olarak diske atomik şekilde yazar.
 func Save(path string, cfg *Config) error {
 	if cfg == nil {
-		return fmt.Errorf("boş (nil) yapılandırma kaydedilemez")
+		return errors.New(i18n.T("cannot save nil config", "boş (nil) yapılandırma kaydedilemez"))
 	}
 	dir := filepath.Dir(path)
 	if dir == "" {
@@ -299,17 +301,17 @@ func Save(path string, cfg *Config) error {
 	}
 	if dir != "." {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("yapılandırma dizini oluşturulamadı %q: %w", dir, err)
+			return fmt.Errorf(i18n.T("cannot create config directory %q: %w", "yapılandırma dizini oluşturulamadı %q: %w"), dir, err)
 		}
 	}
 	data, err := toml.Marshal(cfg)
 	if err != nil {
-		return fmt.Errorf("yapılandırma serileştirilemedi: %w", err)
+		return fmt.Errorf(i18n.T("cannot serialize config: %w", "yapılandırma serileştirilemedi: %w"), err)
 	}
 
 	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
 	if err != nil {
-		return fmt.Errorf("yapılandırma yazılamadı %q: %w", path, err)
+		return fmt.Errorf(i18n.T("cannot write config %q: %w", "yapılandırma yazılamadı %q: %w"), path, err)
 	}
 	tmpName := tmp.Name()
 	renamed := false
@@ -321,17 +323,17 @@ func Save(path string, cfg *Config) error {
 	}()
 
 	if _, err := tmp.Write(data); err != nil {
-		return fmt.Errorf("yapılandırma yazılamadı %q: %w", path, err)
+		return fmt.Errorf(i18n.T("cannot write config %q: %w", "yapılandırma yazılamadı %q: %w"), path, err)
 	}
 	if err := tmp.Sync(); err != nil {
-		return fmt.Errorf("yapılandırma yazılamadı %q: %w", path, err)
+		return fmt.Errorf(i18n.T("cannot write config %q: %w", "yapılandırma yazılamadı %q: %w"), path, err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("yapılandırma yazılamadı %q: %w", path, err)
+		return fmt.Errorf(i18n.T("cannot write config %q: %w", "yapılandırma yazılamadı %q: %w"), path, err)
 	}
 	_ = os.Chmod(tmpName, 0o600)
 	if err := os.Rename(tmpName, path); err != nil {
-		return fmt.Errorf("yapılandırma yazılamadı %q: %w", path, err)
+		return fmt.Errorf(i18n.T("cannot write config %q: %w", "yapılandırma yazılamadı %q: %w"), path, err)
 	}
 	renamed = true
 	return nil
@@ -420,7 +422,7 @@ func (c *Config) SelectRadars(onlyName string) ([]NamedRadar, error) {
 	if name := strings.TrimSpace(onlyName); name != "" {
 		r, ok := c.Radars[name]
 		if !ok {
-			return nil, fmt.Errorf("bilinmeyen radar %q", name)
+			return nil, fmt.Errorf(i18n.T("unknown radar %q", "bilinmeyen radar %q"), name)
 		}
 		return []NamedRadar{{Name: name, Radar: r}}, nil
 	}
@@ -448,9 +450,9 @@ func (c *Config) SetValue(key, value string) error {
 	switch k {
 	case "language":
 		if v == "" {
-			return fmt.Errorf("language boş olamaz")
+			return errors.New(i18n.T("language cannot be empty", "language boş olamaz"))
 		}
-		c.Language = v
+		c.Language = i18n.Normalize(v)
 	case "github-token", "github_token":
 		c.GitHubToken = v
 	case "db-path", "db_path":
@@ -461,14 +463,14 @@ func (c *Config) SetValue(key, value string) error {
 		case "gemini", "openai", "groq", "ollama", "anthropic", "none":
 			c.SetPrimaryProvider(p)
 		default:
-			return fmt.Errorf("desteklenmeyen sağlayıcı %q (beklenen: gemini, openai, groq, ollama, anthropic veya none)", v)
+			return fmt.Errorf(i18n.T("unsupported provider %q (expected: gemini, openai, groq, ollama, anthropic, or none)", "desteklenmeyen sağlayıcı %q (beklenen: gemini, openai, groq, ollama, anthropic veya none)"), v)
 		}
 	case "model":
 		if v == "" {
-			return fmt.Errorf("model boş olamaz")
+			return errors.New(i18n.T("model cannot be empty", "model boş olamaz"))
 		}
 		c.LLM.Model = v
-		// Bu modeli etkin sağlayıcının model zincirinin başına da taşı.
+		// Also move this model to the front of the active provider's model chain.
 		curModels := c.EffectiveModels(c.LLM.Provider)
 		_ = c.SetProviderModels(c.LLM.Provider, append([]string{v}, curModels...))
 	case "fallback-providers", "fallback_providers":
@@ -485,7 +487,7 @@ func (c *Config) SetValue(key, value string) error {
 				case "gemini", "openai", "groq", "ollama", "anthropic":
 					list = append(list, p)
 				default:
-					return fmt.Errorf("desteklenmeyen yedek sağlayıcı %q", item)
+					return fmt.Errorf(i18n.T("unsupported fallback provider %q", "desteklenmeyen yedek sağlayıcı %q"), item)
 				}
 			}
 			c.LLM.FallbackProviders = dedupeStrings(list)
@@ -503,31 +505,31 @@ func (c *Config) SetValue(key, value string) error {
 	case "save-unscored-on-failure", "save_unscored_on_failure":
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			return fmt.Errorf("save-unscored-on-failure true veya false olmalıdır")
+			return errors.New(i18n.T("save-unscored-on-failure must be true or false", "save-unscored-on-failure true veya false olmalıdır"))
 		}
 		c.LLM.SaveUnscoredOnFailure = b
 	case "concurrency":
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 32 {
-			return fmt.Errorf("concurrency 1 ile 32 arasında bir tam sayı olmalıdır")
+			return errors.New(i18n.T("concurrency must be an integer between 1 and 32", "concurrency 1 ile 32 arasında bir tam sayı olmalıdır"))
 		}
 		c.LLM.Concurrency = n
 	case "llm-batch-size", "llm_batch_size", "batch-size", "batch_size":
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 15 {
-			return fmt.Errorf("llm-batch-size 1 ile 15 arasında bir tam sayı olmalıdır")
+			return errors.New(i18n.T("llm-batch-size must be an integer between 1 and 15", "llm-batch-size 1 ile 15 arasında bir tam sayı olmalıdır"))
 		}
 		c.LLM.BatchSize = n
 	case "max-repos-per-scan", "max_repos_per_scan":
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 || n > 500 {
-			return fmt.Errorf("max-repos-per-scan 0 ile 500 arasında bir tam sayı olmalıdır")
+			return errors.New(i18n.T("max-repos-per-scan must be an integer between 0 and 500", "max-repos-per-scan 0 ile 500 arasında bir tam sayı olmalıdır"))
 		}
 		c.LLM.MaxReposPerScan = n
 	case "request-delay-ms", "request_delay_ms":
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 || n > 60000 {
-			return fmt.Errorf("request-delay-ms 0 ile 60000 arasında bir tam sayı olmalıdır")
+			return errors.New(i18n.T("request-delay-ms must be an integer between 0 and 60000", "request-delay-ms 0 ile 60000 arasında bir tam sayı olmalıdır"))
 		}
 		c.LLM.RequestDelayMs = n
 	case "api-key", "gemini-api-key", "gemini_api_key":
@@ -545,35 +547,35 @@ func (c *Config) SetValue(key, value string) error {
 	case "min-score", "min_score":
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 10 {
-			return fmt.Errorf("min-score 1 ile 10 arasında bir tam sayı olmalıdır")
+			return errors.New(i18n.T("min-score must be an integer between 1 and 10", "min-score 1 ile 10 arasında bir tam sayı olmalıdır"))
 		}
 		c.Defaults.MinScore = n
 	case "min-readme-chars", "min_readme_chars":
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 {
-			return fmt.Errorf("min-readme-chars negatif olmayan bir tam sayı olmalıdır")
+			return errors.New(i18n.T("min-readme-chars must be a non-negative integer", "min-readme-chars negatif olmayan bir tam sayı olmalıdır"))
 		}
 		c.Defaults.MinReadmeChars = n
 	case "readme-max-chars", "readme_max_chars":
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 100 {
-			return fmt.Errorf("readme-max-chars >= 100 olmalıdır")
+			return errors.New(i18n.T("readme-max-chars must be >= 100", "readme-max-chars >= 100 olmalıdır"))
 		}
 		c.Defaults.ReadmeMaxChars = n
 	case "require-license", "require_license":
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			return fmt.Errorf("require-license true veya false olmalıdır")
+			return errors.New(i18n.T("require-license must be true or false", "require-license true veya false olmalıdır"))
 		}
 		c.Defaults.RequireLicense = b
 	case "require-ci-or-release", "require_ci_or_release":
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			return fmt.Errorf("require-ci-or-release true veya false olmalıdır")
+			return errors.New(i18n.T("require-ci-or-release must be true or false", "require-ci-or-release true veya false olmalıdır"))
 		}
 		c.Defaults.RequireCIOrRelease = b
 	default:
-		return fmt.Errorf("bilinmeyen yapılandırma anahtarı %q", key)
+		return fmt.Errorf(i18n.T("unknown config key %q", "bilinmeyen yapılandırma anahtarı %q"), key)
 	}
 	return nil
 }

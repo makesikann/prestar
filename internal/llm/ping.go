@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/makesikann/prestar/internal/config"
+	"github.com/makesikann/prestar/internal/i18n"
 )
 
 // ProbeResult canlı uçtan uca LLM hedef sağlık kontrolünün sonucunu tutar.
@@ -36,7 +37,7 @@ func ProbeTarget(ctx context.Context, t config.FallbackTarget) ProbeResult {
 		HasRelease:    true,
 		CleanedReadme: "# api-healthcheck\nMinimal Go CLI tool verifying LLM structured JSON connectivity.",
 		RadarName:     "devtools-cli",
-		SummaryLang:   "turkish",
+		SummaryLang:   i18n.Lang(),
 	})
 	latency := time.Since(start)
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/makesikann/prestar/internal/digest"
+	"github.com/makesikann/prestar/internal/i18n"
 	"github.com/makesikann/prestar/internal/store"
 	"github.com/spf13/cobra"
 )
@@ -19,7 +20,7 @@ func newListCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "Veritabanındaki aday repoları filtreleyip listeler",
+		Short: i18n.T("Filter and list candidate repositories from the database", "Veritabanındaki aday repoları filtreleyip listeler"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, st, err := loadRuntime()
 			if err != nil {
@@ -54,11 +55,11 @@ func newListCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&radarName, "radar", "", "Radar adına göre filtrele")
-	cmd.Flags().StringVar(&status, "status", "all", "Durum filtresi: new | seen | bookmarked | dismissed | all")
-	cmd.Flags().IntVar(&minScore, "min-score", 0, "Minimum LLM puanı (varsayılan config'den okunur)")
-	cmd.Flags().StringVar(&sortBy, "sort", store.SortByBalanced, "Sıralama: balanced | rank | score | velocity | stars | recent")
-	cmd.Flags().IntVar(&limit, "limit", 25, "Maksimum sonuç sayısı")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON formatında çıktı ver")
+	cmd.Flags().StringVar(&radarName, "radar", "", i18n.T("Filter by radar name", "Radar adına göre filtrele"))
+	cmd.Flags().StringVar(&status, "status", "all", i18n.T("Status filter: new | seen | bookmarked | dismissed | all", "Durum filtresi: new | seen | bookmarked | dismissed | all"))
+	cmd.Flags().IntVar(&minScore, "min-score", 0, i18n.T("Minimum LLM score (defaults to config value)", "Minimum LLM puanı (varsayılan config'den okunur)"))
+	cmd.Flags().StringVar(&sortBy, "sort", store.SortByBalanced, i18n.T("Sort order: balanced | rank | score | velocity | stars | recent", "Sıralama: balanced | rank | score | velocity | stars | recent"))
+	cmd.Flags().IntVar(&limit, "limit", 25, i18n.T("Maximum number of results", "Maksimum sonuç sayısı"))
+	cmd.Flags().BoolVar(&asJSON, "json", false, i18n.T("Output in JSON format", "JSON formatında çıktı ver"))
 	return cmd
 }

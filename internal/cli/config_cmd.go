@@ -7,6 +7,7 @@ import (
 
 	"github.com/makesikann/prestar/internal/config"
 	"github.com/makesikann/prestar/internal/github"
+	"github.com/makesikann/prestar/internal/i18n"
 	"github.com/makesikann/prestar/internal/llm"
 	"github.com/makesikann/prestar/internal/tui"
 	"github.com/spf13/cobra"
@@ -18,30 +19,31 @@ func newConfigCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		i18n.ApplyFromConfig(cfg.Language)
 		dbPath, _ := cfg.EffectiveDBPath()
-		status := "varsayılan (dosya henüz yok)"
+		status := i18n.T("default (file not created yet)", "varsayılan (dosya henüz yok)")
 		if exists {
 			status = cfgPath
 		}
 		chain := cfg.BuildFallbackChain()
-		fbText := "(yok)"
+		fbText := i18n.T("(none)", "(yok)")
 		if visFB := cfg.VisibleFallbackProviders(); len(visFB) > 0 {
 			fbText = strings.Join(visFB, " -> ")
 		}
-		fmt.Printf("Config dosyası   : %s\n", status)
-		fmt.Printf("Veritabanı       : %s\n", dbPath)
-		fmt.Printf("Dil              : %s\n", cfg.Language)
+		fmt.Printf(i18n.T("Config file      : %s\n", "Config dosyası   : %s\n"), status)
+		fmt.Printf(i18n.T("Database         : %s\n", "Veritabanı       : %s\n"), dbPath)
+		fmt.Printf(i18n.T("Language         : %s\n", "Dil              : %s\n"), cfg.Language)
 		fmt.Printf("GitHub Token     : %s\n", config.MaskSecret(cfg.EffectiveGitHubToken()))
-		fmt.Printf("LLM Sağlayıcı    : %s (yedekler: %s)\n", cfg.LLM.Provider, fbText)
-		fmt.Printf("Birincil Model   : %s\n", llm.ResolveModel(cfg.LLM.Provider, cfg.LLM.Model))
-		fmt.Printf("Fallback Matrisi : %d aktif adım ('prestar config chain' ile görüntüleyin)\n", len(chain))
-		fmt.Printf("LLM Batch Size   : %d repo/istek (RPD tasarrufu)\n", cfg.LLM.BatchSize)
+		fmt.Printf(i18n.T("LLM Provider     : %s (fallbacks: %s)\n", "LLM Sağlayıcı    : %s (yedekler: %s)\n"), cfg.LLM.Provider, fbText)
+		fmt.Printf(i18n.T("Primary Model    : %s\n", "Birincil Model   : %s\n"), llm.ResolveModel(cfg.LLM.Provider, cfg.LLM.Model))
+		fmt.Printf(i18n.T("Fallback Matrix  : %d active steps (view with 'prestar config chain')\n", "Fallback Matrisi : %d aktif adım ('prestar config chain' ile görüntüleyin)\n"), len(chain))
+		fmt.Printf(i18n.T("LLM Batch Size   : %d repos/request (RPD savings)\n", "LLM Batch Size   : %d repo/istek (RPD tasarrufu)\n"), cfg.LLM.BatchSize)
 		fmt.Printf("Max Repo/Scan    : %d\n", cfg.LLM.MaxReposPerScan)
 		fmt.Printf("Concurrency/Delay: %d worker / %dms\n", cfg.LLM.Concurrency, cfg.LLM.RequestDelayMs)
-		fmt.Printf("Sıfır Kayıp [--] : %v\n", cfg.LLM.SaveUnscoredOnFailure)
+		fmt.Printf(i18n.T("Zero Loss [--]   : %v\n", "Sıfır Kayıp [--] : %v\n"), cfg.LLM.SaveUnscoredOnFailure)
 		fmt.Printf("Min Score        : %d\n", cfg.Defaults.MinScore)
-		fmt.Printf("Katı Lisans/CI   : lisans=%v, ci_or_release=%v\n", cfg.Defaults.RequireLicense, cfg.Defaults.RequireCIOrRelease)
-		fmt.Printf("Kayıtlı Radarlar : %d\n", len(cfg.Radars))
+		fmt.Printf(i18n.T("Strict License/CI: license=%v, ci_or_release=%v\n", "Katı Lisans/CI   : lisans=%v, ci_or_release=%v\n"), cfg.Defaults.RequireLicense, cfg.Defaults.RequireCIOrRelease)
+		fmt.Printf(i18n.T("Saved Radars     : %d\n", "Kayıtlı Radarlar : %d\n"), len(cfg.Radars))
 		return nil
 	}
 
@@ -50,12 +52,13 @@ func newConfigCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		i18n.ApplyFromConfig(cfg.Language)
 		return tui.RunSettings(cfgPath, cfg)
 	}
 
 	configCmd := &cobra.Command{
 		Use:   "config",
-		Short: "İnteraktif TUI Ayarlar Stüdyosunu açar veya konfigürasyonu yönetir",
+		Short: i18n.T("Open the interactive TUI Settings Studio or manage configuration", "İnteraktif TUI Ayarlar Stüdyosunu açar veya konfigürasyonu yönetir"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if isInteractiveTTY() {
 				return openSettingsTUI()
@@ -66,7 +69,7 @@ func newConfigCmd() *cobra.Command {
 
 	tuiSubCmd := &cobra.Command{
 		Use:   "tui",
-		Short: "4 sekmeli interaktif TUI Ayarlar & Fallback Stüdyosunu açar",
+		Short: i18n.T("Open the 4-tab interactive TUI Settings & Fallback Studio", "4 sekmeli interaktif TUI Ayarlar & Fallback Stüdyosunu açar"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return openSettingsTUI()
 		},
@@ -74,47 +77,49 @@ func newConfigCmd() *cobra.Command {
 
 	showCmd := &cobra.Command{
 		Use:   "show",
-		Short: "Aktif konfigürasyonu maskeli anahtarlarla gösterir",
+		Short: i18n.T("Show active configuration with masked secrets", "Aktif konfigürasyonu maskeli anahtarlarla gösterir"),
 		RunE:  showRunner,
 	}
 
 	chainCmd := &cobra.Command{
 		Use:   "chain",
-		Short: "Aktif 3D (Provider x Model x API Key) kalite öncelikli fallback zincirini listeler",
+		Short: i18n.T("List the active 3D (Provider x Model x API Key) quality-first fallback chain", "Aktif 3D (Provider x Model x API Key) kalite öncelikli fallback zincirini listeler"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, _, err := config.Load(flagConfigPath)
 			if err != nil {
 				return err
 			}
+			i18n.ApplyFromConfig(cfg.Language)
 			if strings.EqualFold(cfg.LLM.Provider, "none") {
-				fmt.Println("LLM sağlayıcısı 'none' olarak ayarlı (sadece 0-RPD katı Go filtresi aktif).")
+				fmt.Println(i18n.T("LLM provider is set to 'none' (only 0-RPD strict Go filtering is active).", "LLM sağlayıcısı 'none' olarak ayarlı (sadece 0-RPD katı Go filtresi aktif)."))
 				return nil
 			}
 			chain := cfg.BuildFallbackChain()
 			if len(chain) == 0 {
-				fmt.Println("Aktif LLM hedefi bulunamadı. 'prestar config add-key <provider> <key>' veya 'prestar config' ile ekleyin.")
+				fmt.Println(i18n.T("No active LLM targets found. Add one with 'prestar config add-key <provider> <key>' or 'prestar config'.", "Aktif LLM hedefi bulunamadı. 'prestar config add-key <provider> <key>' veya 'prestar config' ile ekleyin."))
 				return nil
 			}
-			fmt.Printf("Aktif 3D Fallback Matrisi (%d adım — Kalite Öncelikli):\n\n", len(chain))
+			fmt.Printf(i18n.T("Active 3D Fallback Matrix (%d steps — Quality First):\n\n", "Aktif 3D Fallback Matrisi (%d adım — Kalite Öncelikli):\n\n"), len(chain))
 			for i, t := range chain {
 				hint := config.ModelQuotaHint(t.Provider, t.Model)
 				fmt.Printf("  %2d. %-10s / %-26s [key#%d: %-12s · %s]  — %s\n",
 					i+1, t.Provider, t.Model, t.KeyIndex, t.MaskedKey(), t.KeySource, hint)
 			}
-			fmt.Printf("\n  Son Halka: Sıfır Veri Kaybı (puansız [--] SQLite kaydı: %v)\n", cfg.LLM.SaveUnscoredOnFailure)
+			fmt.Printf(i18n.T("\n  Final Link: Zero Data Loss (unscored [--] SQLite save: %v)\n", "\n  Son Halka: Sıfır Veri Kaybı (puansız [--] SQLite kaydı: %v)\n"), cfg.LLM.SaveUnscoredOnFailure)
 			return nil
 		},
 	}
 
 	setCmd := &cobra.Command{
 		Use:   "set <key> <value>",
-		Short: "Bir konfigürasyon ayarını günceller (ör. provider, model, fallback-providers, gemini-models)",
+		Short: i18n.T("Update a configuration setting (e.g. provider, model, fallback-providers, gemini-models)", "Bir konfigürasyon ayarını günceller (ör. provider, model, fallback-providers, gemini-models)"),
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, cfgPath, _, err := config.Load(flagConfigPath)
 			if err != nil {
 				return err
 			}
+			i18n.ApplyFromConfig(cfg.Language)
 			key, val := args[0], args[1]
 			if err := cfg.SetValue(key, val); err != nil {
 				return err
@@ -125,20 +130,21 @@ func newConfigCmd() *cobra.Command {
 			if err := config.Save(cfgPath, cfg); err != nil {
 				return err
 			}
-			fmt.Printf("Güncellendi (%s): %s = %s\n", cfgPath, key, val)
+			fmt.Printf(i18n.T("Updated (%s): %s = %s\n", "Güncellendi (%s): %s = %s\n"), cfgPath, key, val)
 			return nil
 		},
 	}
 
 	addKeyCmd := &cobra.Command{
 		Use:   "add-key <provider> <api-key>",
-		Short: "Belirtilen sağlayıcının (gemini|groq|openai|anthropic) anahtar havuzuna yeni API anahtarı ekler",
+		Short: i18n.T("Add an API key to the specified provider pool (gemini|groq|openai|anthropic)", "Belirtilen sağlayıcının (gemini|groq|openai|anthropic) anahtar havuzuna yeni API anahtarı ekler"),
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, cfgPath, _, err := config.Load(flagConfigPath)
 			if err != nil {
 				return err
 			}
+			i18n.ApplyFromConfig(cfg.Language)
 			prov := strings.ToLower(strings.TrimSpace(args[0]))
 			added, err := cfg.AddAPIKey(prov, args[1])
 			if err != nil {
@@ -149,9 +155,9 @@ func newConfigCmd() *cobra.Command {
 			}
 			total := len(cfg.EffectiveAPIKeys(prov))
 			if added {
-				fmt.Printf("%s havuzuna yeni API anahtarı eklendi (toplam aktif anahtar: %d).\n", prov, total)
+				fmt.Printf(i18n.T("Added new API key to %s pool (total active keys: %d).\n", "%s havuzuna yeni API anahtarı eklendi (toplam aktif anahtar: %d).\n"), prov, total)
 			} else {
-				fmt.Printf("Bu anahtar zaten %s havuzunda mevcut (toplam aktif anahtar: %d).\n", prov, total)
+				fmt.Printf(i18n.T("This key already exists in the %s pool (total active keys: %d).\n", "Bu anahtar zaten %s havuzunda mevcut (toplam aktif anahtar: %d).\n"), prov, total)
 			}
 			return nil
 		},
@@ -159,13 +165,14 @@ func newConfigCmd() *cobra.Command {
 
 	clearKeysCmd := &cobra.Command{
 		Use:   "clear-keys <provider>",
-		Short: "Belirtilen sağlayıcının config.toml içindeki API anahtarlarını temizler",
+		Short: i18n.T("Clear API keys for the specified provider from config.toml", "Belirtilen sağlayıcının config.toml içindeki API anahtarlarını temizler"),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, cfgPath, _, err := config.Load(flagConfigPath)
 			if err != nil {
 				return err
 			}
+			i18n.ApplyFromConfig(cfg.Language)
 			prov := strings.ToLower(strings.TrimSpace(args[0]))
 			if err := cfg.ClearAPIKeys(prov); err != nil {
 				return err
@@ -173,7 +180,7 @@ func newConfigCmd() *cobra.Command {
 			if err := config.Save(cfgPath, cfg); err != nil {
 				return err
 			}
-			fmt.Printf("%s için kayıtlı tüm API anahtarları temizlendi.\n", prov)
+			fmt.Printf(i18n.T("Cleared all saved API keys for %s.\n", "%s için kayıtlı tüm API anahtarları temizlendi.\n"), prov)
 			return nil
 		},
 	}
@@ -181,57 +188,58 @@ func newConfigCmd() *cobra.Command {
 	var testAll bool
 	testCmd := &cobra.Command{
 		Use:   "test",
-		Short: "GitHub token'ını ve aktif LLM/Fallback hedeflerini canlı API çağrısıyla test eder",
+		Short: i18n.T("Test GitHub token and active LLM/Fallback targets with live API calls", "GitHub token'ını ve aktif LLM/Fallback hedeflerini canlı API çağrısıyla test eder"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, _, err := config.Load(flagConfigPath)
 			if err != nil {
 				return err
 			}
+			i18n.ApplyFromConfig(cfg.Language)
 
 			ctx := context.Background()
-			fmt.Println("1) GitHub GraphQL API Testi:")
+			fmt.Println(i18n.T("1) GitHub GraphQL API Test:", "1) GitHub GraphQL API Testi:"))
 			ghTok := cfg.EffectiveGitHubToken()
 			if ghTok == "" {
-				fmt.Println("   ✗ GitHub token ayarlanmadı")
+				fmt.Println(i18n.T("   ✗ GitHub token not configured", "   ✗ GitHub token ayarlanmadı"))
 			} else {
 				login, rem, lat, err := github.NewClient(ghTok).Ping(ctx)
 				if err != nil {
-					fmt.Printf("   ✗ HATA (%dms): %v\n", lat.Milliseconds(), err)
+					fmt.Printf(i18n.T("   ✗ ERROR (%dms): %v\n", "   ✗ HATA (%dms): %v\n"), lat.Milliseconds(), err)
 				} else {
-					fmt.Printf("   ✓ BAŞARILI (%dms) — Hesap: @%s · Kalan GraphQL Kota: %d\n", lat.Milliseconds(), login, rem)
+					fmt.Printf(i18n.T("   ✓ OK (%dms) — Account: @%s · Remaining GraphQL Quota: %d\n", "   ✓ BAŞARILI (%dms) — Hesap: @%s · Kalan GraphQL Kota: %d\n"), lat.Milliseconds(), login, rem)
 				}
 			}
 
-			fmt.Println("\n2) LLM & Fallback API Testi:")
+			fmt.Println(i18n.T("\n2) LLM & Fallback API Test:", "\n2) LLM & Fallback API Testi:"))
 			if strings.EqualFold(cfg.LLM.Provider, "none") {
-				fmt.Println("   · LLM devre dışı (provider = none)")
+				fmt.Println(i18n.T("   · LLM disabled (provider = none)", "   · LLM devre dışı (provider = none)"))
 				return nil
 			}
 			chain := cfg.BuildFallbackChain()
 			if len(chain) == 0 {
-				fmt.Println("   ✗ Aktif LLM hedefi bulunamadı")
+				fmt.Println(i18n.T("   ✗ No active LLM targets found", "   ✗ Aktif LLM hedefi bulunamadı"))
 				return nil
 			}
 			targets := chain
 			if !testAll && len(targets) > 1 {
 				targets = targets[:1]
-				fmt.Printf("   (Birincil hedef test ediliyor; tüm %d adımı test etmek için --all ekleyin)\n", len(chain))
+				fmt.Printf(i18n.T("   (Testing primary target; add --all to test all %d steps)\n", "   (Birincil hedef test ediliyor; tüm %d adımı test etmek için --all ekleyin)\n"), len(chain))
 			}
 
 			for i, t := range targets {
 				pr := llm.ProbeTarget(ctx, t)
 				if pr.OK {
-					fmt.Printf("   ✓ [%d/%d] %-38s BAŞARILI (%dms · JSON yanıt doğrulandı)\n",
+					fmt.Printf(i18n.T("   ✓ [%d/%d] %-38s OK (%dms · JSON response verified)\n", "   ✓ [%d/%d] %-38s BAŞARILI (%dms · JSON yanıt doğrulandı)\n"),
 						i+1, len(targets), t.Label()+" ("+t.BaseURL+")", pr.Latency.Milliseconds())
 				} else {
-					fmt.Printf("   ✗ [%d/%d] %-38s BAŞARISIZ (%dms): %s\n",
+					fmt.Printf(i18n.T("   ✗ [%d/%d] %-38s FAILED (%dms): %s\n", "   ✗ [%d/%d] %-38s BAŞARISIZ (%dms): %s\n"),
 						i+1, len(targets), t.Label()+" ("+t.BaseURL+")", pr.Latency.Milliseconds(), pr.Error)
 				}
 			}
 			return nil
 		},
 	}
-	testCmd.Flags().BoolVar(&testAll, "all", false, "Fallback matrisindeki tüm adımları sırayla test et")
+	testCmd.Flags().BoolVar(&testAll, "all", false, i18n.T("Test all steps in the fallback matrix sequentially", "Fallback matrisindeki tüm adımları sırayla test et"))
 
 	configCmd.AddCommand(tuiSubCmd, showCmd, chainCmd, testCmd, setCmd, addKeyCmd, clearKeysCmd)
 	return configCmd

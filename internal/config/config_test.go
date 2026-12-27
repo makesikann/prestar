@@ -9,8 +9,8 @@ import (
 
 func TestDefaultConfigAndPresets(t *testing.T) {
 	cfg := DefaultConfig()
-	if cfg.Language != "turkish" {
-		t.Fatalf("expected default language turkish, got %q", cfg.Language)
+	if cfg.Language != "english" {
+		t.Fatalf("expected default language english, got %q", cfg.Language)
 	}
 	if cfg.LLM.Provider != "gemini" || cfg.LLM.Model != "gemini-3.5-flash-lite" {
 		t.Fatalf("expected default gemini/gemini-3.5-flash-lite, got %q/%q", cfg.LLM.Provider, cfg.LLM.Model)

@@ -43,14 +43,14 @@ func TestBuildSearchQueries(t *testing.T) {
 		t.Fatalf("second chunk should contain rag, got %q", queries[1])
 	}
 
-	// Sıfır anahtar kelime -> sort:updated-desc
+	// Zero keywords -> sort:updated-desc
 	emptyKW := config.RadarConfig{Languages: []string{"Go"}, Stars: "10..100"}
 	qEmpty := BuildSearchQueries(emptyKW, now)
 	if len(qEmpty) != 1 || !strings.Contains(qEmpty[0], "sort:updated-desc") {
 		t.Fatalf("expected sort:updated-desc, got %v", qEmpty)
 	}
 
-	// ExcludeKeywords, 5 mantıksal operatör sınırına uyar (parça başına en fazla 3 OR + 2 NOT = 5).
+	// ExcludeKeywords respects the 5 boolean operator limit (max 3 OR + 2 NOT = 5 per chunk).
 	withNot := config.RadarConfig{
 		Keywords:        []string{"database", "proxy", "compiler", "kernel", "runtime", "storage"},
 		ExcludeKeywords: []string{"mcp", "agent", "claude"},

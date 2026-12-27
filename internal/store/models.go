@@ -22,7 +22,7 @@ const (
 	SortByRecent   = "recent"
 )
 
-// Repo, keşfedilen ve depolanan bir GitHub reposunu temsil eder.
+// Repo represents a discovered and stored GitHub repository.
 type Repo struct {
 	FullName         string     `json:"full_name"`
 	GitHubID         int64      `json:"github_id"`
@@ -57,7 +57,7 @@ type Repo struct {
 	RankScore        float64    `json:"rank_score"`
 }
 
-// RepoSeenUpdate, daha önce puanlanmış bir repo için güncel meta verileri ve hız değerini taşır.
+// RepoSeenUpdate carries refreshed metadata and velocity for a previously scored repo.
 type RepoSeenUpdate struct {
 	FullName         string
 	URL              string
@@ -79,7 +79,7 @@ type RepoSeenUpdate struct {
 	SeenAt           time.Time
 }
 
-// Snapshot, belirli bir andaki yıldız/fork gözlemini kaydeder.
+// Snapshot records a star/fork observation at a specific point in time.
 type Snapshot struct {
 	ID         int64     `json:"id"`
 	FullName   string    `json:"full_name"`
@@ -88,7 +88,7 @@ type Snapshot struct {
 	RecordedAt time.Time `json:"recorded_at"`
 }
 
-// ListFilter, depolanan repoların sorgulanmasını ve sıralanmasını kontrol eder.
+// ListFilter controls querying and sorting of stored repositories.
 type ListFilter struct {
 	RadarName        string
 	Status           string
@@ -100,7 +100,7 @@ type ListFilter struct {
 	Limit            int
 }
 
-// Stats, inceleme durumuna göre repo sayılarını özetler.
+// Stats summarizes repository counts by review status.
 type Stats struct {
 	Total      int `json:"total"`
 	New        int `json:"new"`
@@ -110,7 +110,7 @@ type Stats struct {
 	Noise      int `json:"noise"`
 }
 
-// ComputeRankScore, LLM kalitesini (0..100) logaritmik yıldız hızı bonusuyla (0..30) dengeler.
+// ComputeRankScore balances LLM quality (0..100) with a logarithmic star velocity bonus (0..30).
 func ComputeRankScore(llmScore int, velocityPerDay float64) float64 {
 	v := math.Max(0, velocityPerDay)
 	velBonus := math.Min(30.0, 8.0*math.Log1p(v))

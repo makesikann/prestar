@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/makesikann/prestar/internal/config"
+	"github.com/makesikann/prestar/internal/i18n"
 )
 
 const (
@@ -157,7 +159,7 @@ func NewClient(token string) *Client {
 // SearchRadar, bir radar profili için GraphQL aramasını çalıştırır ve sonuçları tekilleştirir.
 func (c *Client) SearchRadar(ctx context.Context, radar config.RadarConfig, now time.Time) (*SearchResult, error) {
 	if strings.TrimSpace(c.Token) == "" {
-		return nil, fmt.Errorf("GitHub token bulunamadı: GITHUB_TOKEN ortam değişkenini ayarlayın veya 'prestar config set github-token <TOKEN>' çalıştırın")
+		return nil, errors.New(i18n.T("GitHub token not found: set GITHUB_TOKEN or run 'prestar config set github-token <TOKEN>'", "GitHub token bulunamadı: GITHUB_TOKEN ortam değişkenini ayarlayın veya 'prestar config set github-token <TOKEN>' çalıştırın"))
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -217,7 +219,7 @@ func (c *Client) SearchRadar(ctx context.Context, radar config.RadarConfig, now 
 // FetchReadmes, her istekte 15 repo olacak şekilde takma adlı (aliased) GraphQL paketleriyle README metinlerini çeker.
 func (c *Client) FetchReadmes(ctx context.Context, fullNames []string) (map[string]string, error) {
 	if strings.TrimSpace(c.Token) == "" {
-		return nil, fmt.Errorf("GitHub token bulunamadı")
+		return nil, errors.New(i18n.T("GitHub token not found", "GitHub token bulunamadı"))
 	}
 	result := make(map[string]string, len(fullNames))
 	if len(fullNames) == 0 {
@@ -275,7 +277,7 @@ func (c *Client) FetchReadmes(ctx context.Context, fullNames []string) (map[stri
 
 		resp, err := httpClient.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("README çekme isteği başarısız oldu: %w", err)
+			return nil, fmt.Errorf(i18n.T("README fetch request failed: %w", "README çekme isteği başarısız oldu: %w"), err)
 		}
 		raw, readErr := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
@@ -283,7 +285,7 @@ func (c *Client) FetchReadmes(ctx context.Context, fullNames []string) (map[stri
 			return nil, readErr
 		}
 		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("README çekme HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+			return nil, fmt.Errorf(i18n.T("README fetch HTTP %d: %s", "README çekme HTTP %d: %s"), resp.StatusCode, strings.TrimSpace(string(raw)))
 		}
 
 		var parsed struct {
@@ -294,7 +296,7 @@ func (c *Client) FetchReadmes(ctx context.Context, fullNames []string) (map[stri
 			} `json:"data"`
 		}
 		if err := json.Unmarshal(raw, &parsed); err != nil {
-			return nil, fmt.Errorf("README yanıtı ayrıştırılamadı: %w", err)
+			return nil, fmt.Errorf(i18n.T("failed to parse README response: %w", "README yanıtı ayrıştırılamadı: %w"), err)
 		}
 		for _, node := range parsed.Data {
 			if node == nil || node.NameWithOwner == "" {
@@ -311,7 +313,7 @@ func (c *Client) FetchReadmes(ctx context.Context, fullNames []string) (map[stri
 // Ping, GitHub GraphQL token'ını doğrular; kimliği doğrulanmış kullanıcı adını, kalan kotayı ve gecikmeyi döndürür.
 func (c *Client) Ping(ctx context.Context) (string, int, time.Duration, error) {
 	if strings.TrimSpace(c.Token) == "" {
-		return "", 0, 0, fmt.Errorf("GitHub token ayarlanmadı")
+		return "", 0, 0, errors.New(i18n.T("GitHub token is not set", "GitHub token ayarlanmadı"))
 	}
 	endpoint := c.Endpoint
 	if endpoint == "" {
@@ -341,7 +343,7 @@ func (c *Client) Ping(ctx context.Context) (string, int, time.Duration, error) {
 	resp, err := httpClient.Do(req)
 	latency := time.Since(start)
 	if err != nil {
-		return "", 0, latency, fmt.Errorf("bağlantı hatası: %w", err)
+		return "", 0, latency, fmt.Errorf(i18n.T("connection error: %w", "bağlantı hatası: %w"), err)
 	}
 	raw, readErr := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
@@ -366,10 +368,10 @@ func (c *Client) Ping(ctx context.Context) (string, int, time.Duration, error) {
 		} `json:"errors"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return "", 0, latency, fmt.Errorf("yanıt ayrıştırılamadı: %w", err)
+		return "", 0, latency, fmt.Errorf(i18n.T("failed to parse response: %w", "yanıt ayrıştırılamadı: %w"), err)
 	}
 	if len(parsed.Errors) > 0 {
-		return "", 0, latency, fmt.Errorf("GraphQL hatası: %s", parsed.Errors[0].Message)
+		return "", 0, latency, fmt.Errorf(i18n.T("GraphQL error: %s", "GraphQL hatası: %s"), parsed.Errors[0].Message)
 	}
 	return parsed.Data.Viewer.Login, parsed.Data.RateLimit.Remaining, latency, nil
 }
@@ -397,7 +399,7 @@ func (c *Client) execSearch(ctx context.Context, query string, first int, after 
 	}
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
-		return nil, fmt.Errorf("GraphQL isteği serileştirilemedi: %w", err)
+		return nil, fmt.Errorf(i18n.T("failed to serialize GraphQL request: %w", "GraphQL isteği serileştirilemedi: %w"), err)
 	}
 
 	var lastErr error
@@ -412,7 +414,7 @@ func (c *Client) execSearch(ctx context.Context, query string, first int, after 
 
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 		if err != nil {
-			return nil, fmt.Errorf("GraphQL isteği oluşturulamadı: %w", err)
+			return nil, fmt.Errorf(i18n.T("failed to create GraphQL request: %w", "GraphQL isteği oluşturulamadı: %w"), err)
 		}
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 		req.Header.Set("Content-Type", "application/json")
@@ -421,19 +423,19 @@ func (c *Client) execSearch(ctx context.Context, query string, first int, after 
 
 		resp, err := httpClient.Do(req)
 		if err != nil {
-			lastErr = fmt.Errorf("GitHub GraphQL isteği başarısız oldu: %w", err)
+			lastErr = fmt.Errorf(i18n.T("GitHub GraphQL request failed: %w", "GitHub GraphQL isteği başarısız oldu: %w"), err)
 			continue
 		}
 
 		raw, readErr := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		if readErr != nil {
-			lastErr = fmt.Errorf("GitHub yanıtı okunamadı: %w", readErr)
+			lastErr = fmt.Errorf(i18n.T("failed to read GitHub response: %w", "GitHub yanıtı okunamadı: %w"), readErr)
 			continue
 		}
 
 		if resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout {
-			lastErr = fmt.Errorf("GitHub GraphQL geçici HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+			lastErr = fmt.Errorf(i18n.T("GitHub GraphQL transient HTTP %d: %s", "GitHub GraphQL geçici HTTP %d: %s"), resp.StatusCode, strings.TrimSpace(string(raw)))
 			continue
 		}
 		if resp.StatusCode != http.StatusOK {
@@ -442,14 +444,14 @@ func (c *Client) execSearch(ctx context.Context, query string, first int, after 
 
 		var parsed graphQLResponse
 		if err := json.Unmarshal(raw, &parsed); err != nil {
-			return nil, fmt.Errorf("GitHub GraphQL yanıtı ayrıştırılamadı: %w", err)
+			return nil, fmt.Errorf(i18n.T("failed to parse GitHub GraphQL response: %w", "GitHub GraphQL yanıtı ayrıştırılamadı: %w"), err)
 		}
 		if len(parsed.Errors) > 0 {
 			msgs := make([]string, 0, len(parsed.Errors))
 			for _, e := range parsed.Errors {
 				msgs = append(msgs, e.Message)
 			}
-			return nil, fmt.Errorf("GitHub GraphQL hatası: %s", strings.Join(msgs, "; "))
+			return nil, fmt.Errorf(i18n.T("GitHub GraphQL error: %s", "GitHub GraphQL hatası: %s"), strings.Join(msgs, "; "))
 		}
 		return &parsed, nil
 	}

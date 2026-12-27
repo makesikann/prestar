@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/makesikann/prestar/internal/config"
+	"github.com/makesikann/prestar/internal/i18n"
 	"github.com/makesikann/prestar/internal/llm"
 )
 
@@ -26,7 +27,7 @@ const (
 	stepRadars
 )
 
-// InitWizardModel `prestar init` için 3 adımlı Bubble Tea kurulum sihirbazıdır.
+// InitWizardModel is the 3-step Bubble Tea setup wizard for `prestar init`.
 type InitWizardModel struct {
 	step      initStep
 	cursor    int
@@ -39,7 +40,7 @@ type InitWizardModel struct {
 	Cancelled bool
 }
 
-// NewInitWizardModel kurulum sihirbazını başlangıç profilleriyle oluşturur.
+// NewInitWizardModel creates the setup wizard with default preset profiles.
 func NewInitWizardModel(baseCfg *config.Config) InitWizardModel {
 	if baseCfg == nil {
 		baseCfg = config.DefaultConfig()
@@ -52,7 +53,7 @@ func NewInitWizardModel(baseCfg *config.Config) InitWizardModel {
 	}
 	return InitWizardModel{
 		step:      stepLanguage,
-		languages: []string{"turkish", "english"},
+		languages: []string{"english", "turkish"},
 		providers: []string{"gemini", "openai", "groq", "ollama", "anthropic", "none"},
 		radars:    config.PresetOrder(),
 		selected:  sel,
@@ -87,6 +88,7 @@ func (m InitWizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch m.step {
 			case stepLanguage:
 				m.cfg.Language = m.languages[m.cursor]
+				i18n.SetLanguage(m.cfg.Language)
 				m.step = stepProvider
 				m.cursor = m.defaultProviderCursor()
 			case stepProvider:
@@ -123,20 +125,20 @@ func (m InitWizardModel) stepLen() int {
 
 func (m InitWizardModel) View() string {
 	var b strings.Builder
-	b.WriteString(wizTitle.Render("prestar — İlk Kurulum Sihirbazı") + "\n")
+	b.WriteString(wizTitle.Render(i18n.T("prestar — First-Time Setup Wizard", "prestar — İlk Kurulum Sihirbazı")) + "\n")
 
 	switch m.cfg.GitHubTokenSource() {
 	case "gh-cli":
-		b.WriteString(wizBadge.Render("[✓ GitHub CLI (gh auth token) algılandı]") + "\n\n")
+		b.WriteString(wizBadge.Render(i18n.T("[✓ GitHub CLI (gh auth token) detected]", "[✓ GitHub CLI (gh auth token) algılandı]")) + "\n\n")
 	case "env", "config":
-		b.WriteString(wizBadge.Render("[✓ GITHUB_TOKEN algılandı]") + "\n\n")
+		b.WriteString(wizBadge.Render(i18n.T("[✓ GITHUB_TOKEN detected]", "[✓ GITHUB_TOKEN algılandı]")) + "\n\n")
 	default:
-		b.WriteString(wizDim.Render("[!] GITHUB_TOKEN ortam değişkeni bulunamadı (sonra ayarlanabilir)") + "\n\n")
+		b.WriteString(wizDim.Render(i18n.T("[!] GITHUB_TOKEN env var not found (can be configured later)", "[!] GITHUB_TOKEN ortam değişkeni bulunamadı (sonra ayarlanabilir)")) + "\n\n")
 	}
 
 	switch m.step {
 	case stepLanguage:
-		b.WriteString(wizSubtitle.Render("1/3 · LLM özet dilini seçin:") + "\n\n")
+		b.WriteString(wizSubtitle.Render(i18n.T("1/3 · Select UI & LLM summary language:", "1/3 · Arayüz ve LLM özet dilini seçin:")) + "\n\n")
 		for i, l := range m.languages {
 			prefix := "  "
 			line := l
@@ -147,12 +149,12 @@ func (m InitWizardModel) View() string {
 			b.WriteString(prefix + line + "\n")
 		}
 	case stepProvider:
-		b.WriteString(wizSubtitle.Render("2/3 · LLM sağlayıcısını seçin:") + "\n\n")
+		b.WriteString(wizSubtitle.Render(i18n.T("2/3 · Select LLM provider:", "2/3 · LLM sağlayıcısını seçin:")) + "\n\n")
 		for i, p := range m.providers {
 			prefix := "  "
 			badge := ""
 			if p != "ollama" && p != "none" && m.cfg.EffectiveAPIKey(p) != "" {
-				badge = " " + wizBadge.Render("[✓ ORTAM DEĞİŞKENİ ALGILANDI]")
+				badge = " " + wizBadge.Render(i18n.T("[✓ ENV VAR DETECTED]", "[✓ ORTAM DEĞİŞKENİ ALGILANDI]"))
 			}
 			line := providerWizardLabel(p)
 			if i == m.cursor {
@@ -162,7 +164,7 @@ func (m InitWizardModel) View() string {
 			b.WriteString(prefix + line + badge + "\n")
 		}
 	case stepRadars:
-		b.WriteString(wizSubtitle.Render("3/3 · Başlangıç radar profillerini seçin (Space: aç/kapa, Enter: kaydet):") + "\n\n")
+		b.WriteString(wizSubtitle.Render(i18n.T("3/3 · Select starter radar profiles (Space: toggle, Enter: save):", "3/3 · Başlangıç radar profillerini seçin (Space: aç/kapa, Enter: kaydet):")) + "\n\n")
 		presets := config.Presets()
 		for i, name := range m.radars {
 			check := "[ ]"
@@ -179,11 +181,11 @@ func (m InitWizardModel) View() string {
 		}
 	}
 
-	b.WriteString("\n" + wizDim.Render("↑/↓: gezin · Enter: devam · q/Esc: iptal") + "\n")
+	b.WriteString("\n" + wizDim.Render(i18n.T("↑/↓: move · Enter: continue · q/Esc: cancel", "↑/↓: gezin · Enter: devam · q/Esc: iptal")) + "\n")
 	return b.String()
 }
 
-// Config sihirbaz sonucunda oluşan yapılandırmayı döndürür.
+// Config returns the resulting configuration from the wizard.
 func (m InitWizardModel) Config() *config.Config {
 	return m.cfg
 }
@@ -205,23 +207,38 @@ func (m InitWizardModel) defaultProviderCursor() int {
 func providerWizardLabel(p string) string {
 	switch p {
 	case "none":
-		return "sinyal — Deterministik filtreler ve yıldız ivmesi (API anahtarı gerekmez)"
+		return i18n.T(
+			"signals — Deterministic filters & star velocity (no API key needed)",
+			"signals — Deterministik filtreler ve yıldız ivmesi (API anahtarı gerekmez)",
+		)
 	case "gemini":
-		return "gemini — Google AI Studio (500 RPD ücretsiz kota, önerilen)"
+		return i18n.T(
+			"gemini — Google AI Studio (500 RPD free quota, recommended)",
+			"gemini — Google AI Studio (500 RPD ücretsiz kota, önerilen)",
+		)
 	case "groq":
-		return "groq — Hızlı Llama 3.3"
+		return i18n.T(
+			"groq — Fast Llama 3.3",
+			"groq — Hızlı Llama 3.3",
+		)
 	case "openai":
-		return "openai — OpenAI / Özel Proxy Base URL"
+		return i18n.T(
+			"openai — OpenAI / Custom Proxy Base URL",
+			"openai — OpenAI / Özel Proxy Base URL",
+		)
 	case "anthropic":
 		return "anthropic — Claude Haiku"
 	case "ollama":
-		return "ollama — Lokal model (kota yok)"
+		return i18n.T(
+			"ollama — Local model (no quota)",
+			"ollama — Lokal model (kota yok)",
+		)
 	default:
 		return p
 	}
 }
 
-// RunInitWizard etkileşimli kurulum sihirbazını başlatır ve tamamlandığında configPath dosyasına kaydeder.
+// RunInitWizard launches the interactive setup wizard and saves the result to configPath.
 func RunInitWizard(configPath string, baseCfg *config.Config) (bool, error) {
 	p := tea.NewProgram(NewInitWizardModel(baseCfg))
 	finalModel, err := p.Run()

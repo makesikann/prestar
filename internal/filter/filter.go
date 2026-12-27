@@ -9,7 +9,7 @@ import (
 	"github.com/makesikann/prestar/internal/github"
 )
 
-// RejectReason, aday bir deponun LLM puanlamasından önce neden elendiğini belirtir.
+// RejectReason indicates why a candidate repository was filtered out before LLM scoring.
 type RejectReason string
 
 const (
@@ -21,7 +21,7 @@ const (
 	ReasonShortReadme        RejectReason = "short_readme"
 )
 
-// Rules, LLM öncesi Go kalite kapısını yapılandırır.
+// Rules configures the pre-LLM Go quality gate.
 type Rules struct {
 	MinReadmeChars     int
 	ReadmeMaxChars     int
@@ -30,7 +30,7 @@ type Rules struct {
 	ExcludeKeywords    []string
 }
 
-// RulesForRadar, bir radar profili için geçerli filtre kurallarını çözümler.
+// RulesForRadar resolves the effective filter rules for a radar profile.
 func RulesForRadar(r config.RadarConfig, d config.DefaultsConfig) Rules {
 	return Rules{
 		MinReadmeChars:     r.EffectiveMinReadmeChars(d),
@@ -41,7 +41,7 @@ func RulesForRadar(r config.RadarConfig, d config.DefaultsConfig) Rules {
 	}
 }
 
-// Decision, tek bir depo için değerlendirme sonucunu tutar.
+// Decision holds the evaluation result for a single repository.
 type Decision struct {
 	Passed        bool
 	Reason        RejectReason
@@ -49,7 +49,7 @@ type Decision struct {
 	ReadmeRunes   int
 }
 
-// FilterStats, LLM öncesi filtre kabul/ret sayılarını takip eder.
+// FilterStats tracks pre-LLM filter accept/reject counts.
 type FilterStats struct {
 	Evaluated               int
 	Passed                  int
@@ -60,7 +60,7 @@ type FilterStats struct {
 	RejectedShortReadme     int
 }
 
-// Record, bir Decision sonucuna göre toplam filtre sayaçlarını günceller.
+// Record updates aggregate filter counters from a Decision.
 func (s *FilterStats) Record(d Decision) {
 	s.Evaluated++
 	if d.Passed {
@@ -87,7 +87,7 @@ var (
 	reMultiNewline  = regexp.MustCompile(`\n{3,}`)
 )
 
-// CleanReadme, gürültülü base64 veri URI'lerini ve HTML yorumlarını temizler, ardından rune bazlı güvenli şekilde kırpar.
+// CleanReadme strips noisy base64 data URIs and HTML comments, then truncates safely by rune count.
 func CleanReadme(raw string, maxChars int) (string, int) {
 	s := strings.ReplaceAll(raw, "\r\n", "\n")
 	s = reBase64DataURI.ReplaceAllString(s, "[image]")
@@ -103,7 +103,7 @@ func CleanReadme(raw string, maxChars int) (string, int) {
 	return s, fullRuneCount
 }
 
-// Evaluate, aday bir depoya sıkı LLM öncesi kalite kapısını uygular.
+// Evaluate applies the strict pre-LLM quality gate to a candidate repository.
 func Evaluate(repo github.CandidateRepo, rules Rules) Decision {
 	if repo.IsFork || repo.IsArchived {
 		return Decision{Passed: false, Reason: ReasonForkOrArchived}
@@ -145,7 +145,7 @@ func Evaluate(repo github.CandidateRepo, rules Rules) Decision {
 
 func matchesExcludedKeyword(repo github.CandidateRepo, excluded []string) bool {
 	haystack := strings.ToLower(repo.FullName + " " + repo.Description + " " + strings.Join(repo.Topics, " "))
-	// HTTP "User-Agent" başlığı geçişlerinin "agent" dışlama kelimesini tetiklemesini önle.
+	// Prevent HTTP "User-Agent" header mentions from triggering the "agent" exclusion keyword.
 	sanitizedForAgent := strings.ReplaceAll(strings.ReplaceAll(haystack, "user-agent", " "), "user agent", " ")
 
 	for _, raw := range excluded {
@@ -164,8 +164,8 @@ func matchesExcludedKeyword(repo github.CandidateRepo, excluded []string) bool {
 	return false
 }
 
-// containsWordToken, kw kelimesinin alfanümerik olmayan ayraçlarla sınırlı geçip geçmediğini kontrol eder
-// (ör. "playwright-mcp", "ai agent", "mcp/server" eşleşirken "strcmp" içindeki "mcp" eşleşmez).
+// containsWordToken checks whether kw appears bounded by non-alphanumeric separators
+// (e.g. "playwright-mcp", "ai agent", "mcp/server" match, while "mcp" inside "strcmp" does not).
 func containsWordToken(text, kw string) bool {
 	if kw == "" || len(text) < len(kw) {
 		return false
