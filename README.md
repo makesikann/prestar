@@ -26,7 +26,7 @@
   <img src="assets/tui-preview.svg" alt="prestar split-pane terminal UI" width="100%" />
 </p>
 <p align="center">
-  <sub>Illustrative sample data — layout of the <code>prestar</code> Bubble Tea TUI (theme colors toned for readability).</sub>
+  <sub>Illustrative sample data — layout of the <code>prestar</code> TUI (theme colors toned for readability).</sub>
 </p>
 
 ---
@@ -39,7 +39,7 @@ prestar scan
 prestar
 ```
 
-**No API key or GitHub login required to try.** `prestar` starts immediately using GitHub's anonymous REST search, fetches READMEs directly, and ranks candidates by engineering signals and star velocity in a local SQLite database.
+**No API key or GitHub login required to try** (lower rate limit; run `prestar auth login` for 5,000/hr). `prestar` starts immediately using GitHub's anonymous REST search, fetches READMEs directly, and ranks candidates by engineering signals and star velocity in a local SQLite database.
 
 ---
 
