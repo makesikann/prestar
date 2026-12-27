@@ -596,11 +596,6 @@ func (m ExploreModel) renderLeftPane(maxW, maxH int) string {
 	}
 
 	signalsMode := m.isSignalsMode()
-	// Reserve space for prefix + velocity tag (+ score pill when shown) so repo name truncates cleanly without breaking ANSI codes.
-	nameBudget := maxInt(14, maxW-19)
-	if signalsMode {
-		nameBudget = maxInt(14, maxW-14)
-	}
 
 	var lines []string
 	for i := start; i < len(m.repos) && len(lines) < maxH; i++ {
@@ -618,6 +613,10 @@ func (m ExploreModel) renderLeftPane(maxW, maxH int) string {
 		}
 		vel := formatVelocityTag(r.VelocityPerDay)
 		showPill := r.ScoredAt != nil || !signalsMode
+		nameBudget := maxInt(14, maxW-19)
+		if !showPill {
+			nameBudget = maxInt(14, maxW-14)
+		}
 
 		name := r.FullName
 		if nameRunes := []rune(name); len(nameRunes) > nameBudget {
