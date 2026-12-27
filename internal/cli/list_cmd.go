@@ -28,7 +28,7 @@ func newListCmd() *cobra.Command {
 			}
 			defer func() { _ = st.Close() }()
 
-			if minScore == 0 {
+			if !cmd.Flags().Changed("min-score") {
 				minScore = cfg.Defaults.MinScore
 			}
 			repos, err := st.ListRepos(context.Background(), store.ListFilter{

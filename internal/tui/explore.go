@@ -153,6 +153,8 @@ func (m ExploreModel) Init() tea.Cmd {
 	return m.loadReposCmd()
 }
 
+const exploreQueryLimit = 300
+
 func (m ExploreModel) loadReposCmd() tea.Cmd {
 	tabStatus := statusTabs[m.tabIdx]
 	effectiveMin := m.minScore
@@ -160,11 +162,12 @@ func (m ExploreModel) loadReposCmd() tea.Cmd {
 		effectiveMin = 0
 	}
 	f := store.ListFilter{
-		Status:    tabStatus,
-		RadarName: m.radarNames[m.radarIdx],
-		MinScore:  effectiveMin,
-		SortBy:    sortModes[m.sortIdx],
-		Limit:     150,
+		Status:      tabStatus,
+		RadarName:   m.radarNames[m.radarIdx],
+		MinScore:    effectiveMin,
+		SearchQuery: strings.TrimSpace(m.searchInput.Value()),
+		SortBy:      sortModes[m.sortIdx],
+		Limit:       exploreQueryLimit,
 	}
 	return func() tea.Msg {
 		repos, err := m.store.ListRepos(context.Background(), f)
@@ -333,19 +336,19 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "enter":
 				m.searching = false
 				m.searchInput.Blur()
-				return m, nil
+				return m, m.loadReposCmd()
 			case "esc":
 				m.searching = false
 				m.searchInput.SetValue("")
 				m.searchInput.Blur()
 				m.applySearchFilter()
-				return m, nil
+				return m, m.loadReposCmd()
 			default:
 				var cmd tea.Cmd
 				m.searchInput, cmd = m.searchInput.Update(msg)
 				m.applySearchFilter()
 				m.cursor = 0
-				return m, cmd
+				return m, tea.Batch(cmd, m.loadReposCmd())
 			}
 		}
 
@@ -362,7 +365,7 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.searchInput.SetValue("")
 				m.applySearchFilter()
 				m.toast = i18n.T("Search filter cleared", "Arama filtresi temizlendi")
-				return m, nil
+				return m, m.loadReposCmd()
 			}
 			if m.scanCancel != nil {
 				m.scanCancel()
@@ -426,7 +429,8 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cur := m.repos[m.cursor]
 				nextStatus := store.StatusBookmarked
 				if cur.Status == store.StatusBookmarked {
-					nextStatus = store.StatusNew
+					// Return unbookmarked repos to seen so they don't re-clutter the NEW inbox.
+					nextStatus = store.StatusSeen
 				}
 				if err := m.store.UpdateStatus(context.Background(), cur.FullName, nextStatus); err != nil {
 					m.errMsg = err.Error()
@@ -478,26 +482,17 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "A":
 			var marked int64
-			if strings.TrimSpace(m.searchInput.Value()) != "" {
-				for _, r := range m.repos {
-					if r.Status == store.StatusNew {
-						if err := m.store.UpdateStatus(context.Background(), r.FullName, store.StatusSeen); err != nil {
-							m.errMsg = err.Error()
-							return m, nil
-						}
-						marked++
+			for _, r := range m.repos {
+				if r.Status == store.StatusNew {
+					if err := m.store.UpdateStatus(context.Background(), r.FullName, store.StatusSeen); err != nil {
+						m.errMsg = err.Error()
+						return m, nil
 					}
+					marked++
 				}
-			} else {
-				n, err := m.store.MarkAllNewAsSeen(context.Background(), m.radarNames[m.radarIdx], m.minScore)
-				if err != nil {
-					m.errMsg = err.Error()
-					return m, nil
-				}
-				marked = n
 			}
 			if marked == 0 {
-				m.toast = i18n.T("No unread new repos", "Okunmamış yeni repo yok")
+				m.toast = i18n.T("No unread new repos in current view", "Mevcut görünümde okunmamış yeni repo yok")
 				return m, nil
 			}
 			m.toast = fmt.Sprintf(i18n.T("%d repos marked read (in ALL tab)", "%d repo okundu olarak işaretlendi (TÜMÜ sekmesinde)"), marked)
@@ -530,6 +525,10 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.inSettings = true
 			return m, nil
 		case "u":
+			if m.isSignalsMode() {
+				m.toast = i18n.T("Add an LLM key in settings ('c') to enable AI scoring", "AI puanlama için ayarlardan ('c') bir LLM anahtarı ekleyin")
+				return m, nil
+			}
 			if !m.scanning {
 				ctx, cancel := context.WithCancel(context.Background())
 				m.scanCancel = cancel
@@ -569,11 +568,15 @@ func (m ExploreModel) View() string {
 	if m.radarNames[m.radarIdx] != "" {
 		radarLabel = m.radarNames[m.radarIdx]
 	}
+	countLabel := fmt.Sprintf("(%d)", len(m.repos))
+	if len(m.allRepos) >= exploreQueryLimit {
+		countLabel = fmt.Sprintf("(%d+)", len(m.repos))
+	}
 	var metaBar string
 	if m.isSignalsMode() {
-		metaBar = fmt.Sprintf(i18n.T("radar:%s · sort:%s · signals · (%d)", "radar:%s · sıra:%s · sinyal · (%d)"), radarLabel, sortModes[m.sortIdx], len(m.repos))
+		metaBar = fmt.Sprintf(i18n.T("radar:%s · sort:%s · signals · %s", "radar:%s · sıra:%s · sinyal · %s"), radarLabel, sortModes[m.sortIdx], countLabel)
 	} else {
-		metaBar = fmt.Sprintf(i18n.T("radar:%s · sort:%s · ai:%d+ · (%d)", "radar:%s · sıra:%s · ai:%d+ · (%d)"), radarLabel, sortModes[m.sortIdx], m.minScore, len(m.repos))
+		metaBar = fmt.Sprintf(i18n.T("radar:%s · sort:%s · ai:%d+ · %s", "radar:%s · sıra:%s · ai:%d+ · %s"), radarLabel, sortModes[m.sortIdx], m.minScore, countLabel)
 	}
 	if !m.searching && m.searchInput.Value() != "" {
 		metaBar += fmt.Sprintf(i18n.T(" · search:%q", " · ara:%q"), m.searchInput.Value())
@@ -585,16 +588,28 @@ func (m ExploreModel) View() string {
 	)
 	b.WriteString(header + "\n")
 
-	totalW := maxInt(68, m.width)
+	totalW := m.width
+	if totalW <= 0 {
+		totalW = 120
+	}
+	if totalW < 36 {
+		totalW = 36
+	}
 	leftW := totalW * 44 / 100
 	rightW := totalW - leftW - 6
-	paneH := maxInt(12, m.height-6)
+	if leftW < 16 {
+		leftW = 16
+	}
+	if rightW < 16 {
+		rightW = 16
+	}
+	paneH := maxInt(6, m.height-6)
 
-	leftContent := m.renderLeftPane(leftW-4, paneH)
-	rightContent := m.renderRightPane(rightW - 4)
+	leftContent := m.renderLeftPane(maxInt(12, leftW-4), paneH)
+	rightContent := clipLines(m.renderRightPane(maxInt(12, rightW-4)), paneH)
 
-	leftPane := tuiPaneBorder.Width(leftW).Height(paneH).Render(leftContent)
-	rightPane := tuiPaneBorder.Width(rightW).Height(paneH).Render(rightContent)
+	leftPane := tuiPaneBorder.Width(leftW).Height(paneH).MaxHeight(paneH + 2).Render(leftContent)
+	rightPane := tuiPaneBorder.Width(rightW).Height(paneH).MaxHeight(paneH + 2).Render(rightContent)
 	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, leftPane, rightPane) + "\n")
 
 	if m.searching {
@@ -633,7 +648,7 @@ func formatScorePill(r store.Repo) string {
 }
 
 func formatVelocityTag(vel float64) string {
-	raw := fmt.Sprintf("(+%.1f/g)", vel)
+	raw := fmt.Sprintf("(+%.1f/%s)", vel, i18n.T("d", "g"))
 	if vel >= 10.0 {
 		return tuiVelHot.Render(raw)
 	}
@@ -647,6 +662,13 @@ func (m ExploreModel) renderLeftPane(maxW, maxH int) string {
 				"No candidates matching %q.\nPress Esc to clear the filter.",
 				"%q aramasıyla eşleşen aday yok.\nEsc ile filtreyi temizleyebilirsiniz.",
 			), m.searchInput.Value()))
+		}
+		tabStatus := statusTabs[m.tabIdx]
+		if m.isSignalsMode() || tabStatus == store.StatusBookmarked || tabStatus == store.StatusDismissed {
+			return tuiDim.Render(i18n.T(
+				"No candidates found.\nPress 'r' to start a scan or 'c' for settings.",
+				"Aday bulunamadı.\n'r' ile tarama başlatabilir veya 'c' ile ayarları açabilirsiniz.",
+			))
 		}
 		return tuiDim.Render(fmt.Sprintf(i18n.T(
 			"No candidates found (min score: %d+).\nPress 'm' to lower threshold or 'r' to start a scan.",
@@ -829,6 +851,17 @@ func previewReadmeLines(raw string, maxLines, maxRunes int) string {
 		return string(runes[:maxRunes-1]) + "…"
 	}
 	return joined
+}
+
+func clipLines(s string, maxLines int) string {
+	if maxLines <= 0 {
+		return ""
+	}
+	lines := strings.Split(s, "\n")
+	if len(lines) <= maxLines {
+		return s
+	}
+	return strings.Join(lines[:maxLines], "\n")
 }
 
 func maxInt(a, b int) int {

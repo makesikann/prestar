@@ -96,6 +96,7 @@ func Execute() error {
 	return NewRootCmd().Execute()
 }
 
-func printErr(err error) {
+// PrintError prints a localized error message to stderr.
+func PrintError(err error) {
 	fmt.Fprintf(os.Stderr, i18n.T("Error: %v\n", "Hata: %v\n"), err)
 }

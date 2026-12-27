@@ -498,3 +498,115 @@ func TestExploreModelHandlesScanFinishWhileInSettings(t *testing.T) {
 		t.Fatalf("expected m.scanning=false even when scanFinishedMsg arrives while in settings")
 	}
 }
+
+func TestExploreModelRound3Polish(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "prestar.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	now := time.Now().UTC()
+	_ = st.SaveNewRepo(context.Background(), &store.Repo{
+		FullName: "org/new-item", GitHubID: 1, URL: "https://github.com/org/new-item",
+		RepoCreatedAt: now.Add(-24 * time.Hour), RepoPushedAt: now, RadarName: "devtools-cli",
+		VelocityPerDay: 5.2, Status: store.StatusNew, FirstSeenAt: now, LastSeenAt: now,
+	})
+	_ = st.SaveNewRepo(context.Background(), &store.Repo{
+		FullName: "org/bm-item", GitHubID: 2, URL: "https://github.com/org/bm-item",
+		RepoCreatedAt: now.Add(-24 * time.Hour), RepoPushedAt: now, RadarName: "devtools-cli",
+		VelocityPerDay: 3.1, Status: store.StatusBookmarked, FirstSeenAt: now, LastSeenAt: now,
+	})
+
+	cfg := config.DefaultConfig()
+	cfg.LLM.Provider = "none"
+	m := NewExploreModel(cfg, st)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = next.(ExploreModel)
+	next, _ = m.Update(m.loadReposCmd()())
+	m = next.(ExploreModel)
+
+	// O-2: English velocity unit must be /d, not /g.
+	view := m.View()
+	if !strings.Contains(view, "(+5.2/d)") || strings.Contains(view, "/g)") {
+		t.Fatalf("expected English /d velocity tag in View(), got:\n%s", view)
+	}
+	// Y-3: 80x24 View height must stay bounded to <= 25 lines.
+	if lines := len(strings.Split(view, "\n")); lines > 25 {
+		t.Fatalf("expected compact 80x24 View() <= 25 lines, got %d", lines)
+	}
+
+	// O-9: 'u' in signals mode shows friendly toast without starting scan.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	m = next.(ExploreModel)
+	if m.scanning || !strings.Contains(m.toast, "settings ('c')") {
+		t.Fatalf("expected friendly 'u' toast in signals mode, got scanning=%v toast=%q", m.scanning, m.toast)
+	}
+
+	// O-7: Switch to BOOKMARKED tab ('2'), press 'A' -> org/new-item MUST remain StatusNew!
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
+	m = next.(ExploreModel)
+	if cmd != nil {
+		next, _ = m.Update(cmd())
+		m = next.(ExploreModel)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'A'}})
+	m = next.(ExploreModel)
+	gotNew, _ := st.GetRepo(context.Background(), "org/new-item")
+	if gotNew.Status != store.StatusNew {
+		t.Fatalf("expected Shift+A on BOOKMARKED tab not to mark unseen NEW item as seen, got %q", gotNew.Status)
+	}
+
+	// O-7: Unbookmarking via 'b' returns repo to StatusSeen (not StatusNew).
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'b'}})
+	m = next.(ExploreModel)
+	gotBM, _ := st.GetRepo(context.Background(), "org/bm-item")
+	if gotBM.Status != store.StatusSeen {
+		t.Fatalf("expected unbookmarked repo status=seen, got %q", gotBM.Status)
+	}
+
+	// O-3: Empty state in signals mode omits min score / 'm' hint.
+	emptyPane := m.renderLeftPane(40, 10)
+	if strings.Contains(emptyPane, "min score") {
+		t.Fatalf("expected signals/BOOKMARKED empty state to omit min score hint, got %q", emptyPane)
+	}
+}
+
+func TestSettingsModelConfirmProbesAndStarsValidation(t *testing.T) {
+	if isValidGitHubStarsRange("50-200") {
+		t.Fatalf("expected 50-200 to be rejected")
+	}
+	for _, valid := range []string{"", "100", "50..200", ">=50", "<=200", "10..*"} {
+		if !isValidGitHubStarsRange(valid) {
+			t.Fatalf("expected %q to be valid", valid)
+		}
+	}
+
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+	cfg := config.DefaultConfig()
+	_, _ = cfg.AddAPIKey("gemini", "gem-key-first-1111")
+	_, _ = cfg.AddAPIKey("gemini", "gem-key-second-2222")
+	sm := NewSettingsModel(cfgPath, cfg, false)
+	sm.probeStatuses["gemini/gemini-3.5-flash-lite#1"] = llm.ProbeResult{OK: true}
+	sm.keyProbeStatuses["gemini#1"] = llm.ProbeResult{OK: true}
+
+	// O-4: Deleting a key requires pressing delete/x TWICE.
+	next, _ := sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
+	sm = next.(SettingsModel)
+	sm.focusRowMatch(func(r settingsRow) bool { return r.id == "stored_key" && r.provider == "gemini" && r.keyIdx == 0 })
+	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
+	sm = next.(SettingsModel)
+	if len(sm.Config().ConfigStoredKeys("gemini")) != 2 {
+		t.Fatalf("expected first 'x' to ask for confirmation without deleting")
+	}
+	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
+	sm = next.(SettingsModel)
+	if len(sm.Config().ConfigStoredKeys("gemini")) != 1 {
+		t.Fatalf("expected second 'x' to delete key")
+	}
+
+	// O-5: Deleting key must clear stale probe badges for gemini.
+	if len(sm.keyProbeStatuses) != 0 || len(sm.probeStatuses) != 0 {
+		t.Fatalf("expected gemini probe statuses cleared after deletion, got %v / %v", sm.probeStatuses, sm.keyProbeStatuses)
+	}
+}

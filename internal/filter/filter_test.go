@@ -102,3 +102,26 @@ func TestCleanReadmeBase64AndUTF8Truncation(t *testing.T) {
 		t.Fatalf("cleaned README is not valid UTF-8")
 	}
 }
+
+func TestContainsWordTokenUTF8Boundaries(t *testing.T) {
+	// Adjacent multi-byte UTF-8 letters (Turkish, Cyrillic, CJK) must NOT be treated as separators.
+	if containsWordToken("veri agentı", "agent") {
+		t.Fatalf("expected 'agent' not to match when followed by Turkish 'ı'")
+	}
+	if containsWordToken("ğagent aracı", "agent") {
+		t.Fatalf("expected 'agent' not to match when preceded by Turkish 'ğ'")
+	}
+	if containsWordToken("проagent", "agent") || containsWordToken("agentд", "agent") {
+		t.Fatalf("expected 'agent' not to match adjacent Cyrillic letters")
+	}
+	if containsWordToken("工具agent", "agent") || containsWordToken("agentツール", "agent") {
+		t.Fatalf("expected 'agent' not to match adjacent CJK characters")
+	}
+
+	// Non-alphanumeric separators around UTF-8 text must still match.
+	for _, text := range []string{"türkçe agent aracı", "yapay-agent", "прокси/agent", "agent：tool"} {
+		if !containsWordToken(text, "agent") {
+			t.Fatalf("expected 'agent' to match in %q", text)
+		}
+	}
+}

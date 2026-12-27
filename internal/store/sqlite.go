@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -300,10 +301,32 @@ ON CONFLICT(full_name) DO UPDATE SET
 		return fmt.Errorf("failed to upsert repo %q: %w", r.FullName, err)
 	}
 
-	const insertSnap = `INSERT INTO repo_snapshots (full_name, stars, forks, recorded_at) VALUES (?, ?, ?, ?)`
-	if _, err := tx.ExecContext(ctx, insertSnap, r.FullName, r.Stars, r.Forks, formatTime(r.LastSeenAt)); err != nil {
-		return fmt.Errorf("failed to insert initial snapshot for %q: %w", r.FullName, err)
+	// Deduplicate snapshots recorded within 10 minutes with the same star count.
+	var lastStars int
+	var lastRecordedStr string
+	const lastSnapQ = `SELECT stars, recorded_at FROM repo_snapshots WHERE full_name = ? ORDER BY recorded_at DESC, id DESC LIMIT 1`
+	snapErr := tx.QueryRowContext(ctx, lastSnapQ, r.FullName).Scan(&lastStars, &lastRecordedStr)
+	shouldInsertSnap := true
+	if snapErr == nil {
+		if lastRecorded, parseErr := parseTime(lastRecordedStr); parseErr == nil {
+			if r.LastSeenAt.Sub(lastRecorded) < 10*time.Minute && lastStars == r.Stars {
+				shouldInsertSnap = false
+			}
+		}
+	} else if !errors.Is(snapErr, sql.ErrNoRows) {
+		return fmt.Errorf("failed to query last snapshot for %q: %w", r.FullName, snapErr)
 	}
+
+	if shouldInsertSnap {
+		const insertSnap = `INSERT INTO repo_snapshots (full_name, stars, forks, recorded_at) VALUES (?, ?, ?, ?)`
+		if _, err := tx.ExecContext(ctx, insertSnap, r.FullName, r.Stars, r.Forks, formatTime(r.LastSeenAt)); err != nil {
+			return fmt.Errorf("failed to insert initial snapshot for %q: %w", r.FullName, err)
+		}
+	}
+
+	// Best-effort pruning of snapshots older than 30 days for this repo.
+	cutoff := r.LastSeenAt.Add(-30 * 24 * time.Hour)
+	_, _ = tx.ExecContext(ctx, `DELETE FROM repo_snapshots WHERE full_name = ? AND recorded_at < ?`, r.FullName, formatTime(cutoff))
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("failed to commit SaveNewRepo: %w", err)
@@ -498,6 +521,13 @@ func (s *Store) ListRepos(ctx context.Context, f ListFilter) ([]Repo, error) {
 		where = append(where, "first_seen_at >= ?")
 		args = append(args, formatTime(*f.Since))
 	}
+	if sq := strings.ToLower(strings.TrimSpace(f.SearchQuery)); sq != "" {
+		like := "%" + sq + "%"
+		where = append(where, `(LOWER(full_name) LIKE ? OR LOWER(language) LIKE ? OR LOWER(radar_name) LIKE ? OR LOWER(llm_category) LIKE ? OR LOWER(llm_summary) LIKE ? OR LOWER(llm_why_notable) LIKE ? OR LOWER(description) LIKE ? OR LOWER(llm_tags_json) LIKE ? OR LOWER(topics_json) LIKE ?)`)
+		for i := 0; i < 9; i++ {
+			args = append(args, like)
+		}
+	}
 
 	status := strings.ToLower(strings.TrimSpace(f.Status))
 	if status != "" && status != "all" {
@@ -541,11 +571,12 @@ FROM repos`
 
 	sortBy := strings.ToLower(strings.TrimSpace(f.SortBy))
 	if sortBy == SortByBalanced {
-		// Sort by RankScore first, then apply a per-radar position penalty (-8.0 per rank) so
+		// Sort by effective rank score first, then apply a per-radar position penalty (-8.0 per rank) so
 		// leaders from every domain are fairly interleaved despite velocity differences.
 		sort.SliceStable(repos, func(i, j int) bool {
-			if repos[i].RankScore != repos[j].RankScore {
-				return repos[i].RankScore > repos[j].RankScore
+			ei, ej := effectiveRankScore(repos[i]), effectiveRankScore(repos[j])
+			if ei != ej {
+				return ei > ej
 			}
 			if repos[i].Stars != repos[j].Stars {
 				return repos[i].Stars > repos[j].Stars
@@ -557,15 +588,16 @@ FROM repos`
 		for _, r := range repos {
 			pos := radarPos[r.RadarName]
 			radarPos[r.RadarName] = pos + 1
-			balScores[r.FullName] = r.RankScore - float64(pos)*8.0
+			balScores[r.FullName] = effectiveRankScore(r) - float64(pos)*8.0
 		}
 		sort.SliceStable(repos, func(i, j int) bool {
 			bi, bj := balScores[repos[i].FullName], balScores[repos[j].FullName]
 			if bi != bj {
 				return bi > bj
 			}
-			if repos[i].RankScore != repos[j].RankScore {
-				return repos[i].RankScore > repos[j].RankScore
+			ei, ej := effectiveRankScore(repos[i]), effectiveRankScore(repos[j])
+			if ei != ej {
+				return ei > ej
 			}
 			return repos[i].FullName < repos[j].FullName
 		})
@@ -596,8 +628,9 @@ FROM repos`
 					return a.FirstSeenAt.After(b.FirstSeenAt)
 				}
 			default: // SortByRank
-				if a.RankScore != b.RankScore {
-					return a.RankScore > b.RankScore
+				ea, eb := effectiveRankScore(a), effectiveRankScore(b)
+				if ea != eb {
+					return ea > eb
 				}
 				if a.Stars != b.Stars {
 					return a.Stars > b.Stars
@@ -762,6 +795,14 @@ func scanRepo(sc scanner) (Repo, error) {
 		r.ScoredAt = &t
 	}
 	return r, nil
+}
+
+func effectiveRankScore(r Repo) float64 {
+	if r.ScoredAt == nil {
+		v := math.Max(0, r.VelocityPerDay)
+		return 70.0 + math.Min(30.0, 8.0*math.Log1p(v))
+	}
+	return r.RankScore
 }
 
 func formatTime(t time.Time) string {

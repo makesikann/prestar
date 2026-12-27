@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/makesikann/prestar/internal/config"
 	"github.com/makesikann/prestar/internal/github"
@@ -179,8 +180,16 @@ func containsWordToken(text, kw string) bool {
 		pos := start + idx
 		end := pos + len(kw)
 
-		leftOK := pos == 0 || !isAlphaNumByte(text[pos-1])
-		rightOK := end == len(text) || !isAlphaNumByte(text[end])
+		leftOK := true
+		if pos > 0 {
+			r, _ := utf8.DecodeLastRuneInString(text[:pos])
+			leftOK = !isAlphaNumRune(r)
+		}
+		rightOK := true
+		if end < len(text) {
+			r, _ := utf8.DecodeRuneInString(text[end:])
+			rightOK = !isAlphaNumRune(r)
+		}
 		if leftOK && rightOK {
 			return true
 		}
@@ -188,7 +197,6 @@ func containsWordToken(text, kw string) bool {
 	}
 }
 
-func isAlphaNumByte(b byte) bool {
-	r := rune(b)
+func isAlphaNumRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r)
 }

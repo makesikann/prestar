@@ -25,5 +25,9 @@ func OpenURL(rawURL string) error {
 	default:
 		cmd = exec.Command("xdg-open", u.String())
 	}
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }

@@ -436,7 +436,7 @@ func postJSONWithRetry(ctx context.Context, client *http.Client, reqURL string, 
 			}
 			continue
 		}
-		raw, readErr := io.ReadAll(resp.Body)
+		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
 		_ = resp.Body.Close()
 		if readErr != nil {
 			lastErr = fmt.Errorf(i18n.T("failed to read LLM response: %w", "LLM yanıtı okunamadı: %w"), readErr)

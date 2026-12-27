@@ -382,3 +382,154 @@ func TestSaveNewRepoUpsertPreservesSnapshotsAndTriage(t *testing.T) {
 		t.Fatalf("expected existing LLMScore=9 and non-nil ScoredAt preserved, got %+v", got2)
 	}
 }
+
+func TestListReposSearchQueryAndUnscoredRanking(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	items := []*Repo{
+		{
+			FullName:       "org/low-scored",
+			GitHubID:       1,
+			URL:            "https://github.com/org/low-scored",
+			Description:    "Old utility",
+			Language:       "Go",
+			RepoCreatedAt:  now,
+			RepoPushedAt:   now,
+			RadarName:      "systems-infra",
+			LLMScore:       3, // RankScore = 30 + velBonus (<= 60)
+			LLMCategory:    "Utility",
+			LLMSummary:     "Basic helper.",
+			VelocityPerDay: 0.0,
+			Status:         StatusNew,
+			FirstSeenAt:    now,
+			LastSeenAt:     now,
+			ScoredAt:       &now,
+		},
+		{
+			FullName:       "org/unscored-rocket",
+			GitHubID:       2,
+			URL:            "https://github.com/org/unscored-rocket",
+			Description:    "Blazing fast WebAssembly runtime",
+			Language:       "Rust",
+			Topics:         []string{"wasm", "runtime"},
+			RepoCreatedAt:  now,
+			RepoPushedAt:   now,
+			RadarName:      "systems-infra",
+			LLMScore:       0,
+			VelocityPerDay: 50.0, // effective = 70 + 30 = 100
+			Status:         StatusNew,
+			FirstSeenAt:    now,
+			LastSeenAt:     now,
+			ScoredAt:       nil,
+		},
+		{
+			FullName:       "org/scored-top",
+			GitHubID:       3,
+			URL:            "https://github.com/org/scored-top",
+			Description:    "Minimalist proxy",
+			Language:       "Go",
+			RepoCreatedAt:  now,
+			RepoPushedAt:   now,
+			RadarName:      "systems-infra",
+			LLMScore:       9, // RankScore = 90 + velBonus
+			LLMCategory:    "Networking",
+			LLMWhyNotable:  "Zero-copy epoll loop",
+			LLMTags:        []string{"epoll", "proxy"},
+			VelocityPerDay: 20.0,
+			Status:         StatusNew,
+			FirstSeenAt:    now,
+			LastSeenAt:     now,
+			ScoredAt:       &now,
+		},
+	}
+	for _, r := range items {
+		if err := st.SaveNewRepo(ctx, r); err != nil {
+			t.Fatalf("SaveNewRepo(%s): %v", r.FullName, err)
+		}
+	}
+
+	// SearchQuery matches case-insensitively across description, topics, why_notable, tags, etc.
+	byTopic, err := st.ListRepos(ctx, ListFilter{SearchQuery: "WASM"})
+	if err != nil || len(byTopic) != 1 || byTopic[0].FullName != "org/unscored-rocket" {
+		t.Fatalf("expected unscored-rocket for SearchQuery=WASM, got %+v (err=%v)", byTopic, err)
+	}
+	byTag, err := st.ListRepos(ctx, ListFilter{SearchQuery: "EpOlL"})
+	if err != nil || len(byTag) != 1 || byTag[0].FullName != "org/scored-top" {
+		t.Fatalf("expected scored-top for SearchQuery=EpOlL, got %+v (err=%v)", byTag, err)
+	}
+	byNone, err := st.ListRepos(ctx, ListFilter{SearchQuery: "does-not-exist"})
+	if err != nil || len(byNone) != 0 {
+		t.Fatalf("expected 0 results for unmatched SearchQuery, got %d (err=%v)", len(byNone), err)
+	}
+
+	// Unscored high-velocity repo must rank above low-scored repo in both SortByRank and SortByBalanced,
+	// without mutating LLMScore.
+	for _, sortMode := range []string{SortByRank, SortByBalanced} {
+		got, err := st.ListRepos(ctx, ListFilter{SortBy: sortMode})
+		if err != nil || len(got) != 3 {
+			t.Fatalf("ListRepos(%s): len=%d err=%v", sortMode, len(got), err)
+		}
+		if got[0].FullName != "org/scored-top" || got[1].FullName != "org/unscored-rocket" || got[2].FullName != "org/low-scored" {
+			t.Fatalf("unexpected order for %s: [%s, %s, %s]", sortMode, got[0].FullName, got[1].FullName, got[2].FullName)
+		}
+		if got[1].LLMScore != 0 {
+			t.Fatalf("expected unscored LLMScore to stay 0, got %d", got[1].LLMScore)
+		}
+	}
+}
+
+func TestSaveNewRepoSnapshotDedupAndPrune(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	base := &Repo{
+		FullName:      "org/snap-test",
+		GitHubID:      202,
+		URL:           "https://github.com/org/snap-test",
+		Stars:         100,
+		Forks:         10,
+		RepoCreatedAt: now.Add(-60 * 24 * time.Hour),
+		RepoPushedAt:  now,
+		RadarName:     "devtools-cli",
+		FirstSeenAt:   now.Add(-40 * 24 * time.Hour),
+		LastSeenAt:    now,
+	}
+	if err := st.SaveNewRepo(ctx, base); err != nil {
+		t.Fatalf("initial SaveNewRepo: %v", err)
+	}
+
+	// Insert an old snapshot (> 30 days old) directly via AddSnapshot.
+	if err := st.AddSnapshot(ctx, base.FullName, 50, 5, now.Add(-31*24*time.Hour)); err != nil {
+		t.Fatalf("AddSnapshot old: %v", err)
+	}
+
+	// Save again within 10 minutes with same star count: should NOT add a duplicate snapshot,
+	// and SHOULD prune the >30 day old snapshot.
+	dup := *base
+	dup.LastSeenAt = now.Add(5 * time.Minute)
+	if err := st.SaveNewRepo(ctx, &dup); err != nil {
+		t.Fatalf("dedup SaveNewRepo: %v", err)
+	}
+	snaps, err := st.GetSnapshots(ctx, base.FullName)
+	if err != nil {
+		t.Fatalf("GetSnapshots: %v", err)
+	}
+	if len(snaps) != 1 || snaps[0].Stars != 100 {
+		t.Fatalf("expected 1 snapshot (stars=100) after dedup and prune, got %+v", snaps)
+	}
+
+	// Save with changed stars within 10 minutes: SHOULD record a new snapshot.
+	changed := *base
+	changed.Stars = 105
+	changed.LastSeenAt = now.Add(6 * time.Minute)
+	if err := st.SaveNewRepo(ctx, &changed); err != nil {
+		t.Fatalf("changed stars SaveNewRepo: %v", err)
+	}
+	snaps, err = st.GetSnapshots(ctx, base.FullName)
+	if err != nil || len(snaps) != 2 {
+		t.Fatalf("expected 2 snapshots after star change, got %d (err=%v)", len(snaps), err)
+	}
+}

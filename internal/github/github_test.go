@@ -169,3 +169,89 @@ func TestClientPing(t *testing.T) {
 		t.Fatalf("expected 401 error from Ping with bad token")
 	}
 }
+
+func TestReadmeRSTFallback(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Query string `json:"query"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode req: %v", err)
+		}
+		for _, alias := range []string{"readmeCap", "readmeRST", "readmeAdoc"} {
+			if !strings.Contains(req.Query, alias) {
+				t.Fatalf("query missing alias %q: %s", alias, req.Query)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(req.Query, "FetchReadmes") {
+			_, _ = w.Write([]byte(`{
+				"data": {
+					"r0": {
+						"nameWithOwner": "org/rst-repo",
+						"readmeMD": null,
+						"readmeLower": null,
+						"readmeCap": null,
+						"readmeRST": {"text": "RST Readme Title\n================", "isBinary": false},
+						"readmeAdoc": null
+					}
+				}
+			}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{
+			"data": {
+				"rateLimit": {"cost": 1, "remaining": 4999, "resetAt": "2026-12-26T13:00:00Z"},
+				"search": {
+					"repositoryCount": 1,
+					"nodes": [{
+						"databaseId": 1001,
+						"nameWithOwner": "org/rst-repo",
+						"url": "https://github.com/org/rst-repo",
+						"description": "Python library with RST readme",
+						"isFork": false,
+						"isArchived": false,
+						"stargazerCount": 15,
+						"forkCount": 1,
+						"createdAt": "2026-12-01T00:00:00Z",
+						"pushedAt": "2026-12-26T10:00:00Z",
+						"primaryLanguage": {"name": "Python"},
+						"licenseInfo": {"spdxId": "MIT", "name": "MIT License"},
+						"repositoryTopics": {"nodes": []},
+						"openIssues": {"totalCount": 0},
+						"goodFirstIssues": {"totalCount": 0},
+						"helpWantedIssues": {"totalCount": 0},
+						"releases": {"totalCount": 1},
+						"tags": {"totalCount": 1},
+						"workflows": null,
+						"readmeMD": null,
+						"readmeLower": null,
+						"readmeCap": null,
+						"readmeRST": {"text": "RST Readme Title\n================", "isBinary": false},
+						"readmeAdoc": null
+					}]
+				}
+			}
+		}`))
+	}))
+	defer srv.Close()
+
+	client := NewClient("test-token")
+	client.Endpoint = srv.URL
+
+	res, err := client.SearchRadar(context.Background(), config.RadarConfig{Keywords: []string{"python"}, BatchSize: 10}, time.Now())
+	if err != nil {
+		t.Fatalf("SearchRadar: %v", err)
+	}
+	if len(res.Repos) != 1 || !strings.Contains(res.Repos[0].Readme, "RST Readme Title") {
+		t.Fatalf("expected README.rst fallback in SearchRadar, got %+v", res.Repos)
+	}
+
+	readmes, err := client.FetchReadmes(context.Background(), []string{"org/rst-repo"})
+	if err != nil {
+		t.Fatalf("FetchReadmes: %v", err)
+	}
+	if !strings.Contains(readmes["org/rst-repo"], "RST Readme Title") {
+		t.Fatalf("expected README.rst fallback in FetchReadmes, got %+v", readmes)
+	}
+}

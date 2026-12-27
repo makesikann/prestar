@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	defaultEndpoint = "https://api.github.com/graphql"
-	defaultPageSize = 15
+	defaultEndpoint  = "https://api.github.com/graphql"
+	defaultPageSize  = 15
+	maxResponseBytes = 10 << 20 // 10 MiB
 )
 
 const searchGraphQLQuery = `
@@ -89,6 +90,24 @@ query SearchRadars($query: String!, $first: Int!, $after: String) {
           }
         }
         readmeLower: object(expression: "HEAD:readme.md") {
+          ... on Blob {
+            text
+            isBinary
+          }
+        }
+        readmeCap: object(expression: "HEAD:Readme.md") {
+          ... on Blob {
+            text
+            isBinary
+          }
+        }
+        readmeRST: object(expression: "HEAD:README.rst") {
+          ... on Blob {
+            text
+            isBinary
+          }
+        }
+        readmeAdoc: object(expression: "HEAD:README.adoc") {
           ... on Blob {
             text
             isBinary
@@ -255,6 +274,9 @@ func (c *Client) FetchReadmes(ctx context.Context, fullNames []string) (map[stri
     nameWithOwner
     readmeMD: object(expression: "HEAD:README.md") { ... on Blob { text isBinary } }
     readmeLower: object(expression: "HEAD:readme.md") { ... on Blob { text isBinary } }
+    readmeCap: object(expression: "HEAD:Readme.md") { ... on Blob { text isBinary } }
+    readmeRST: object(expression: "HEAD:README.rst") { ... on Blob { text isBinary } }
+    readmeAdoc: object(expression: "HEAD:README.adoc") { ... on Blob { text isBinary } }
   }
 `, idx, strconv.Quote(parts[0]), strconv.Quote(parts[1]))
 		}
@@ -279,7 +301,7 @@ func (c *Client) FetchReadmes(ctx context.Context, fullNames []string) (map[stri
 		if err != nil {
 			return nil, fmt.Errorf(i18n.T("README fetch request failed: %w", "README çekme isteği başarısız oldu: %w"), err)
 		}
-		raw, readErr := io.ReadAll(resp.Body)
+		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 		_ = resp.Body.Close()
 		if readErr != nil {
 			return nil, readErr
@@ -293,6 +315,9 @@ func (c *Client) FetchReadmes(ctx context.Context, fullNames []string) (map[stri
 				NameWithOwner string    `json:"nameWithOwner"`
 				ReadmeMD      *blobNode `json:"readmeMD"`
 				ReadmeLower   *blobNode `json:"readmeLower"`
+				ReadmeCap     *blobNode `json:"readmeCap"`
+				ReadmeRST     *blobNode `json:"readmeRST"`
+				ReadmeAdoc    *blobNode `json:"readmeAdoc"`
 			} `json:"data"`
 		}
 		if err := json.Unmarshal(raw, &parsed); err != nil {
@@ -302,7 +327,7 @@ func (c *Client) FetchReadmes(ctx context.Context, fullNames []string) (map[stri
 			if node == nil || node.NameWithOwner == "" {
 				continue
 			}
-			if txt := firstTextBlob(node.ReadmeMD, node.ReadmeLower); txt != "" {
+			if txt := firstTextBlob(node.ReadmeMD, node.ReadmeLower, node.ReadmeCap, node.ReadmeRST, node.ReadmeAdoc); txt != "" {
 				result[node.NameWithOwner] = txt
 			}
 		}
@@ -345,7 +370,7 @@ func (c *Client) Ping(ctx context.Context) (string, int, time.Duration, error) {
 	if err != nil {
 		return "", 0, latency, fmt.Errorf(i18n.T("connection error: %w", "bağlantı hatası: %w"), err)
 	}
-	raw, readErr := io.ReadAll(resp.Body)
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	_ = resp.Body.Close()
 	if readErr != nil {
 		return "", 0, latency, readErr
@@ -427,7 +452,7 @@ func (c *Client) execSearch(ctx context.Context, query string, first int, after 
 			continue
 		}
 
-		raw, readErr := io.ReadAll(resp.Body)
+		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 		_ = resp.Body.Close()
 		if readErr != nil {
 			lastErr = fmt.Errorf(i18n.T("failed to read GitHub response: %w", "GitHub yanıtı okunamadı: %w"), readErr)
@@ -477,7 +502,7 @@ func mapNode(n repoNode) CandidateRepo {
 	hasCI := n.Workflows != nil && len(n.Workflows.Entries) > 0
 	hasRelease := n.Releases.TotalCount > 0 || n.Tags.TotalCount > 0
 
-	readme := firstTextBlob(n.ReadmeMD, n.ReadmeLower)
+	readme := firstTextBlob(n.ReadmeMD, n.ReadmeLower, n.ReadmeCap, n.ReadmeRST, n.ReadmeAdoc)
 
 	return CandidateRepo{
 		GitHubID:         n.DatabaseID,
@@ -579,6 +604,9 @@ type repoNode struct {
 	} `json:"workflows"`
 	ReadmeMD    *blobNode `json:"readmeMD"`
 	ReadmeLower *blobNode `json:"readmeLower"`
+	ReadmeCap   *blobNode `json:"readmeCap"`
+	ReadmeRST   *blobNode `json:"readmeRST"`
+	ReadmeAdoc  *blobNode `json:"readmeAdoc"`
 }
 
 type blobNode struct {

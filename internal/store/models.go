@@ -96,6 +96,7 @@ type ListFilter struct {
 	MinScore         int
 	IncludeNoise     bool
 	Since            *time.Time
+	SearchQuery      string
 	SortBy           string
 	Limit            int
 }

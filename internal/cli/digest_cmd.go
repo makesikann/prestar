@@ -36,7 +36,7 @@ func newDigestCmd() *cobra.Command {
 			}
 			defer func() { _ = st.Close() }()
 
-			if minScore == 0 {
+			if !cmd.Flags().Changed("min-score") {
 				minScore = cfg.Defaults.MinScore
 			}
 			sinceTime := time.Now().UTC().Add(-dur)

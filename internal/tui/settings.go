@@ -113,10 +113,11 @@ type SettingsModel struct {
 	keyProbeStatuses map[string]llm.ProbeResult
 	ghProbeSummary   string
 	ghProbeOK      *bool
-	width          int
-	height         int
-	toast          string
-	errMsg         string
+	width            int
+	height           int
+	pendingConfirm   string
+	toast            string
+	errMsg           string
 }
 
 // NewSettingsModel 4 sekmeli etkileşimli yapılandırma stüdyosunu oluşturur.
@@ -175,6 +176,52 @@ func (m *SettingsModel) saveNow(note string) {
 	} else {
 		m.toast = i18n.T("✓ Saved", "✓ Kaydedildi")
 	}
+}
+
+func (m *SettingsModel) clearProviderProbes(provider string) {
+	p := strings.ToLower(strings.TrimSpace(provider))
+	prefix := p + "/"
+	keyPrefix := p + "#"
+	for k := range m.probeStatuses {
+		if strings.HasPrefix(strings.ToLower(k), prefix) {
+			delete(m.probeStatuses, k)
+		}
+	}
+	for k := range m.keyProbeStatuses {
+		if strings.HasPrefix(strings.ToLower(k), keyPrefix) {
+			delete(m.keyProbeStatuses, k)
+		}
+	}
+}
+
+func isValidGitHubStarsRange(s string) bool {
+	v := strings.TrimSpace(s)
+	if v == "" {
+		return true
+	}
+	isNonNegInt := func(x string) bool {
+		if x == "" {
+			return false
+		}
+		n, err := strconv.Atoi(x)
+		return err == nil && n >= 0
+	}
+	if strings.Contains(v, "..") {
+		parts := strings.Split(v, "..")
+		if len(parts) != 2 {
+			return false
+		}
+		left, right := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+		leftOK := left == "*" || isNonNegInt(left)
+		rightOK := right == "*" || isNonNegInt(right)
+		return leftOK && rightOK && !(left == "*" && right == "*")
+	}
+	for _, op := range []string{">=", "<=", ">", "<"} {
+		if strings.HasPrefix(v, op) {
+			return isNonNegInt(strings.TrimSpace(strings.TrimPrefix(v, op)))
+		}
+	}
+	return isNonNegInt(v)
 }
 
 func (m *SettingsModel) focusRowMatch(match func(settingsRow) bool) {
@@ -305,23 +352,28 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "tab":
 			m.tab = (m.tab + 1) % settingsTabCount
 			m.cursor = 0
+			m.pendingConfirm = ""
 			m.clampCursor(m.buildRows())
 			return m, nil
 		case "shift+tab":
 			m.tab = (m.tab - 1 + settingsTabCount) % settingsTabCount
 			m.cursor = 0
+			m.pendingConfirm = ""
 			m.clampCursor(m.buildRows())
 			return m, nil
 		case "1", "2", "3", "4":
 			idx := int(msg.String()[0] - '1')
 			m.tab = idx
 			m.cursor = 0
+			m.pendingConfirm = ""
 			m.clampCursor(m.buildRows())
 			return m, nil
 		case "up", "k":
+			m.pendingConfirm = ""
 			m.moveCursor(rows, -1)
 			return m, nil
 		case "down", "j":
+			m.pendingConfirm = ""
 			m.moveCursor(rows, 1)
 			return m, nil
 		case "T":
@@ -344,6 +396,12 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "P":
 			if m.tab == settingsTabRadars {
+				if m.pendingConfirm != "sync_presets" {
+					m.pendingConfirm = "sync_presets"
+					m.toast = i18n.T("Press 'P' again to reset all 6 built-in presets", "6 varsayılan şablonu sıfırlamak için tekrar 'P' tuşuna basın")
+					return m, nil
+				}
+				m.pendingConfirm = ""
 				added, updated, removed := m.cfg.SyncPresets(true)
 				m.saveNow(fmt.Sprintf(i18n.T("6 balanced presets synced (+%d/~%d/-%d)", "6 dengeli preset senkronize edildi (+%d/~%d/-%d)"), len(added), len(updated), len(removed)))
 				return m, nil
@@ -552,6 +610,7 @@ func (m SettingsModel) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if val != "" {
 				cur := m.cfg.EffectiveModels(prov)
 				_ = m.cfg.SetProviderModels(prov, append(cur, val))
+				m.clearProviderProbes(prov)
 				m.saveNow(fmt.Sprintf(i18n.T("Added to %s model chain: %s", "%s model zincirine eklendi: %s"), prov, val))
 				m.focusRowMatch(func(r settingsRow) bool {
 					return r.id == "model_item" && r.provider == prov && strings.EqualFold(r.model, val)
@@ -559,6 +618,8 @@ func (m SettingsModel) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		case promptSetGitHubToken:
 			m.cfg.GitHubToken = val
+			m.ghProbeOK = nil
+			m.ghProbeSummary = ""
 			m.saveNow(i18n.T("GitHub token updated (press 't' to test)", "GitHub token güncellendi ('t' ile test edebilirsiniz)"))
 		case promptAddProviderKey:
 			if val != "" {
@@ -566,6 +627,7 @@ func (m SettingsModel) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				if err != nil {
 					m.errMsg = err.Error()
 				} else if added {
+					m.clearProviderProbes(prov)
 					m.saveNow(fmt.Sprintf(i18n.T("Added new key to %s pool (press 't' to test)", "%s anahtar havuzuna yeni key eklendi ('t' ile test edin)"), prov))
 				} else {
 					m.toast = i18n.T("This key is already in the pool", "Bu anahtar zaten havuzda kayıtlı")
@@ -574,11 +636,13 @@ func (m SettingsModel) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case promptSetOpenAIBaseURL:
 			if val != "" {
 				m.cfg.LLM.OpenAIBaseURL = val
+				m.clearProviderProbes("openai")
 				m.saveNow(i18n.T("OpenAI Base URL updated (press 't' to test)", "OpenAI Base URL güncellendi ('t' ile test edin)"))
 			}
 		case promptSetOllamaEndpoint:
 			if val != "" {
 				m.cfg.LLM.OllamaEndpoint = val
+				m.clearProviderProbes("ollama")
 				m.saveNow(i18n.T("Ollama Endpoint updated (press 't' to test)", "Ollama Endpoint güncellendi ('t' ile test edin)"))
 			}
 		case promptNewRadarName:
@@ -612,6 +676,10 @@ func (m SettingsModel) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				case promptRadarDesc:
 					r.Description = val
 				case promptRadarStars:
+					if !isValidGitHubStarsRange(val) {
+						m.errMsg = i18n.T("Invalid star range (use e.g. 15..450, >=50, <=200)", "Geçersiz yıldız aralığı (ör. 15..450, >=50, <=200 kullanın)")
+						return m, nil
+					}
 					r.Stars = val
 				case promptRadarLangs:
 					r.Languages = splitCSV(val)
@@ -799,6 +867,7 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 				active = append(active, row.model)
 			}
 			_ = m.cfg.SetProviderModels(prov, active)
+			m.clearProviderProbes(prov)
 			m.focusRowMatch(func(r settingsRow) bool {
 				return r.id == "model_item" && r.provider == prov && strings.EqualFold(r.model, row.model)
 			})
@@ -810,6 +879,7 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 			}
 			active = append(active[:idx], active[idx+1:]...)
 			_ = m.cfg.SetProviderModels(prov, active)
+			m.clearProviderProbes(prov)
 			m.clampCursor(m.buildRows())
 			m.saveNow(fmt.Sprintf(i18n.T("Removed from %s model chain: %s", "%s model zincirinden çıkarıldı: %s"), prov, row.model))
 		case isMoveUpKey(key):
@@ -820,6 +890,7 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 			} else {
 				active[idx], active[idx-1] = active[idx-1], active[idx]
 				_ = m.cfg.SetProviderModels(prov, active)
+				m.clearProviderProbes(prov)
 				m.focusRowMatch(func(r settingsRow) bool {
 					return r.id == "model_item" && r.provider == prov && strings.EqualFold(r.model, row.model)
 				})
@@ -833,6 +904,7 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 			} else {
 				active[idx], active[idx+1] = active[idx+1], active[idx]
 				_ = m.cfg.SetProviderModels(prov, active)
+				m.clearProviderProbes(prov)
 				m.focusRowMatch(func(r settingsRow) bool {
 					return r.id == "model_item" && r.provider == prov && strings.EqualFold(r.model, row.model)
 				})
@@ -857,14 +929,24 @@ func (m SettingsModel) handleKeysTabRow(row settingsRow, key string) (tea.Model,
 	switch row.id {
 	case "github_token":
 		if key == "enter" || key == "a" || key == " " {
+			m.pendingConfirm = ""
 			cmd := m.openInput(promptSetGitHubToken, "", i18n.T("ghp_... or github_pat_...", "ghp_... veya github_pat_..."), "", true)
 			return m, cmd
 		} else if key == "x" || key == "delete" || key == "backspace" {
+			if m.pendingConfirm != "del_gh_token" {
+				m.pendingConfirm = "del_gh_token"
+				m.toast = i18n.T("Press delete/x again to clear GitHub token", "GitHub token'ı temizlemek için tekrar delete/x tuşuna basın")
+				return m, nil
+			}
+			m.pendingConfirm = ""
 			m.cfg.GitHubToken = ""
+			m.ghProbeOK = nil
+			m.ghProbeSummary = ""
 			m.saveNow(i18n.T("Cleared GitHub token from config", "Config'deki GitHub token temizlendi"))
 		}
 	case "add_key":
 		if key == "enter" || key == "a" || key == " " {
+			m.pendingConfirm = ""
 			cmd := m.openInput(promptAddProviderKey, row.provider, i18n.T("Paste "+row.provider+" API key...", row.provider+" API anahtarını yapıştırın..."), "", true)
 			return m, cmd
 		}
@@ -872,18 +954,28 @@ func (m SettingsModel) handleKeysTabRow(row settingsRow, key string) (tea.Model,
 		stored := m.cfg.ConfigStoredKeys(row.provider)
 		switch {
 		case key == "x" || key == "delete" || key == "backspace":
+			confirmID := fmt.Sprintf("del_key:%s:%d", row.provider, row.keyIdx)
+			if m.pendingConfirm != confirmID {
+				m.pendingConfirm = confirmID
+				m.toast = fmt.Sprintf(i18n.T("Press delete/x again to delete %s Key #%d", "%s Key #%d anahtarını silmek için tekrar delete/x tuşuna basın"), row.provider, row.keyIdx+1)
+				return m, nil
+			}
+			m.pendingConfirm = ""
 			if err := m.cfg.RemoveAPIKeyAt(row.provider, row.keyIdx); err != nil {
 				m.errMsg = err.Error()
 			} else {
+				m.clearProviderProbes(row.provider)
 				m.clampCursor(m.buildRows())
 				m.saveNow(fmt.Sprintf(i18n.T("Deleted %s Key #%d", "%s Key #%d silindi"), row.provider, row.keyIdx+1))
 			}
 		case isMoveUpKey(key):
+			m.pendingConfirm = ""
 			if len(stored) <= 1 {
 				m.toast = i18n.T("At least 2 stored keys required to reorder", "Sıralamak için bu sağlayıcıda en az 2 kayıtlı anahtar olmalı")
 			} else if row.keyIdx == 0 {
 				m.toast = i18n.T("This key is already #1", "Bu anahtar zaten 1. sırada")
 			} else if m.cfg.MoveAPIKey(row.provider, row.keyIdx, -1) {
+				m.clearProviderProbes(row.provider)
 				newIdx := row.keyIdx - 1
 				m.focusRowMatch(func(r settingsRow) bool {
 					return r.id == "stored_key" && r.provider == row.provider && r.keyIdx == newIdx
@@ -891,11 +983,13 @@ func (m SettingsModel) handleKeysTabRow(row settingsRow, key string) (tea.Model,
 				m.saveNow(fmt.Sprintf(i18n.T("%s key moved up to #%d", "%s anahtarı #%d. sıraya yükseldi"), row.provider, newIdx+1))
 			}
 		case isMoveDownKey(key):
+			m.pendingConfirm = ""
 			if len(stored) <= 1 {
 				m.toast = i18n.T("At least 2 stored keys required to reorder", "Sıralamak için bu sağlayıcıda en az 2 kayıtlı anahtar olmalı")
 			} else if row.keyIdx >= len(stored)-1 {
 				m.toast = i18n.T("This key is already last", "Bu anahtar zaten son sırada")
 			} else if m.cfg.MoveAPIKey(row.provider, row.keyIdx, 1) {
+				m.clearProviderProbes(row.provider)
 				newIdx := row.keyIdx + 1
 				m.focusRowMatch(func(r settingsRow) bool {
 					return r.id == "stored_key" && r.provider == row.provider && r.keyIdx == newIdx
@@ -926,6 +1020,12 @@ func (m SettingsModel) handleRadarsTabRow(row settingsRow, key string) (tea.Mode
 		}
 	case "sync_presets":
 		if key == "enter" || key == " " {
+			if m.pendingConfirm != "sync_presets" {
+				m.pendingConfirm = "sync_presets"
+				m.toast = i18n.T("Press Enter/Space again to reset all 6 built-in presets", "6 varsayılan şablonu sıfırlamak için tekrar Enter/Space basın")
+				return m, nil
+			}
+			m.pendingConfirm = ""
 			added, updated, removed := m.cfg.SyncPresets(true)
 			m.saveNow(fmt.Sprintf(i18n.T("6 balanced presets synced (+%d/~%d/-%d)", "6 dengeli preset senkronize edildi (+%d/~%d/-%d)"), len(added), len(updated), len(removed)))
 		}
@@ -936,10 +1036,12 @@ func (m SettingsModel) handleRadarsTabRow(row settingsRow, key string) (tea.Mode
 		}
 		switch key {
 		case " ":
+			m.pendingConfirm = ""
 			r.Enabled = !r.Enabled
 			m.cfg.Radars[row.radar] = r
 			m.saveNow(fmt.Sprintf(i18n.T("Radar %s -> enabled=%v", "Radar %s -> aktif=%v"), row.radar, r.Enabled))
 		case "enter", "e":
+			m.pendingConfirm = ""
 			m.editingRadar = row.radar
 			m.radarFieldIdx = 0
 		case "x", "delete", "backspace":
@@ -947,6 +1049,13 @@ func (m SettingsModel) handleRadarsTabRow(row settingsRow, key string) (tea.Mode
 				m.errMsg = i18n.T("At least 1 radar profile must remain", "En az 1 radar profili kalmalıdır")
 				return m, nil
 			}
+			confirmID := "del_radar:" + row.radar
+			if m.pendingConfirm != confirmID {
+				m.pendingConfirm = confirmID
+				m.toast = fmt.Sprintf(i18n.T("Press delete/x again to delete radar %q", "%q radarını silmek için tekrar delete/x tuşuna basın"), row.radar)
+				return m, nil
+			}
+			m.pendingConfirm = ""
 			delete(m.cfg.Radars, row.radar)
 			m.clampCursor(m.buildRows())
 			m.saveNow(i18n.T("Deleted radar: ", "Radar silindi: ") + row.radar)
@@ -1357,21 +1466,33 @@ func (m SettingsModel) View() string {
 	}
 	b.WriteString(fmt.Sprintf("%s  %s\n", tuiHeaderStyle.Render(i18n.T("prestar settings", "prestar ayarlar")), strings.Join(tabs, " ")))
 
-	totalW := maxInt(74, m.width)
+	totalW := m.width
+	if totalW <= 0 {
+		totalW = 120
+	}
+	if totalW < 40 {
+		totalW = 40
+	}
 	leftW := totalW * 54 / 100
 	rightW := totalW - leftW - 6
-	paneH := maxInt(14, m.height-6)
+	if leftW < 18 {
+		leftW = 18
+	}
+	if rightW < 18 {
+		rightW = 18
+	}
+	paneH := maxInt(8, m.height-6)
 
 	var leftContent string
 	if m.tab == settingsTabRadars && m.editingRadar != "" {
-		leftContent = m.renderRadarSubEditor(leftW-4, paneH)
+		leftContent = clipLines(m.renderRadarSubEditor(maxInt(14, leftW-4), paneH), paneH)
 	} else {
-		leftContent = m.renderRowsPane(leftW-4, paneH)
+		leftContent = clipLines(m.renderRowsPane(maxInt(14, leftW-4), paneH), paneH)
 	}
-	rightContent := m.renderPreviewPane(rightW-4, paneH)
+	rightContent := clipLines(m.renderPreviewPane(maxInt(14, rightW-4), paneH), paneH)
 
-	leftPane := tuiPaneBorder.Width(leftW).Height(paneH).Render(leftContent)
-	rightPane := tuiPaneBorder.Width(rightW).Height(paneH).Render(rightContent)
+	leftPane := tuiPaneBorder.Width(leftW).Height(paneH).MaxHeight(paneH + 2).Render(leftContent)
+	rightPane := tuiPaneBorder.Width(rightW).Height(paneH).MaxHeight(paneH + 2).Render(rightContent)
 	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, leftPane, rightPane) + "\n")
 
 	if m.promptMode != promptNone {
@@ -1408,18 +1529,25 @@ func (m SettingsModel) renderRowsPane(maxW, maxH int) string {
 			lines = append(lines, tuiSectionHead.Render(truncateRunes(row.label, maxW)))
 			continue
 		}
-		text := row.label
+		raw := row.label
 		if row.value != "" {
-			text = fmt.Sprintf("%-34s %s", row.label, tuiDim.Render(row.value))
+			raw = fmt.Sprintf("%-34s %s", row.label, row.value)
 		}
+		avail := maxInt(12, maxW-2)
 		if i == m.cursor {
-			rawActive := row.label
-			if row.value != "" {
-				rawActive = fmt.Sprintf("%-34s %s", row.label, row.value)
-			}
-			lines = append(lines, tuiCursorArrow.Render("> ")+tuiActiveItem.Render(truncateRunes(rawActive, maxInt(12, maxW-2))))
+			lines = append(lines, tuiCursorArrow.Render("> ")+tuiActiveItem.Render(truncateRunes(raw, avail)))
 		} else {
-			lines = append(lines, "  "+text)
+			clipped := truncateRunes(raw, avail)
+			if row.value != "" && len([]rune(row.label)) < avail-2 {
+				valSpace := maxInt(0, avail-35)
+				lbl := truncateRunes(row.label, minInt(34, avail))
+				if valSpace > 3 {
+					clipped = fmt.Sprintf("%-34s %s", lbl, tuiDim.Render(truncateRunes(row.value, valSpace)))
+				} else {
+					clipped = truncateRunes(raw, avail)
+				}
+			}
+			lines = append(lines, "  "+clipped)
 		}
 	}
 	return strings.Join(lines, "\n")
