@@ -47,6 +47,8 @@ type ScanReport struct {
 	SkippedByBudget int
 	DBErrors        int
 	FirstError      string
+	AnonymousGitHub bool
+	QuotaHint       string
 	FallbackSummary string
 	Duration        time.Duration
 }
@@ -128,6 +130,17 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 		}
 
 		rules := filter.RulesForRadar(nr.Radar, cfg.Defaults)
+		if res.Anonymous {
+			// Anonymous REST search does not inspect workflows/releases to save quota.
+			rules.RequireCIOrRelease = false
+			report.AnonymousGitHub = true
+			if res.RateLimit.Remaining <= 2 {
+				report.QuotaHint = fmt.Sprintf(i18n.T(
+					"Anonymous GitHub search quota is low (%d left/min). Connect your account ('gh auth login' or GITHUB_TOKEN) for 5,000 req/hr and CI/release signals.",
+					"Anonim GitHub arama kotası azaldı (%d kalan/dk). 5.000 istek/saat ve CI/release sinyalleri için 'gh auth login' veya GITHUB_TOKEN ile hesabınızı bağlayın.",
+				), res.RateLimit.Remaining)
+			}
+		}
 		minScore := nr.Radar.EffectiveMinScore(cfg.Defaults)
 
 		for _, c := range res.Repos {

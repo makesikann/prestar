@@ -26,15 +26,14 @@ CGO_ENABLED=0 go build -o prestar ./cmd/prestar
 
 ## Quickstart
 
-Requires a GitHub token (`gh auth login` or `GITHUB_TOKEN` — no LLM API key required):
+No API key or login required to try it:
 
 ```bash
-gh auth login   # or export GITHUB_TOKEN=ghp_...
 prestar scan
 prestar
 ```
 
-Runs using GitHub engineering signals (license, CI/release, README depth) and star velocity (`★/day`) without any LLM API key. Optionally add any LLM key (`prestar config`) for summaries, noise filtering, and 1–10 scoring.
+Runs out of the box using GitHub's anonymous REST search (~10 searches/min) plus `raw.githubusercontent.com` READMEs, deterministic engineering signals, and star velocity (`★/day`). Connect your GitHub account (`gh auth login` or `GITHUB_TOKEN`) anytime for 5,000 req/hr and CI/release signals, and optionally add an LLM key (`prestar config`) for summaries, noise filtering, and 1–10 scoring.
 
 ```bash
 # Optional: Setup wizard or TUI Settings Studio

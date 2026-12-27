@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os/signal"
 	"strings"
@@ -44,9 +43,9 @@ func newWatchCmd() *cobra.Command {
 
 			initGH := github.NewClient(cfg.EffectiveGitHubToken())
 			if strings.TrimSpace(initGH.Token) == "" {
-				return errors.New(i18n.T(
-					"GitHub token not found: run 'gh auth login', set GITHUB_TOKEN, or run 'prestar config set github-token <TOKEN>'",
-					"GitHub token bulunamadı: 'gh auth login' çalıştırın, GITHUB_TOKEN ayarlayın veya 'prestar config set github-token <TOKEN>' komutunu kullanın",
+				fmt.Println(i18n.T(
+					"Anonymous GitHub mode active (no token required · ~10 searches/min). Connect your account ('gh auth login' or GITHUB_TOKEN) anytime for CI/release signals and higher quota.",
+					"Anonim GitHub modu aktif (token gerekmez · ~10 arama/dk). CI/release sinyalleri ve daha yüksek kota için dilediğinizde 'gh auth login' veya GITHUB_TOKEN ile hesabınızı bağlayabilirsiniz.",
 				))
 			}
 			if _, autoNoLLM, err := llm.NewScorerOrNoop(cfg, noLLM); err != nil {
@@ -75,10 +74,6 @@ func newWatchCmd() *cobra.Command {
 				firstRun = false
 
 				curGH := github.NewClient(curCfg.EffectiveGitHubToken())
-				if strings.TrimSpace(curGH.Token) == "" {
-					fmt.Printf(i18n.T("[%s] Scan skipped: GitHub token not found.\n", "[%s] Tarama atlandı: GitHub token bulunamadı.\n"), time.Now().Format("15:04:05"))
-					return
-				}
 				curScorer, curAutoNoLLM, err := llm.NewScorerOrNoop(curCfg, noLLM)
 				if err != nil {
 					fmt.Printf(i18n.T("[%s] Scorer init error: %v\n", "[%s] Puanlayıcı başlatma hatası: %v\n"), time.Now().Format("15:04:05"), err)

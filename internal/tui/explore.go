@@ -250,7 +250,9 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.report.FirstError != "" {
 			m.errMsg = msg.report.FirstError
 		}
-		if msg.autoNoLLM {
+		if msg.report.QuotaHint != "" {
+			m.toast = msg.report.QuotaHint
+		} else if msg.autoNoLLM {
 			m.toast = fmt.Sprintf(i18n.T("Scan finished: %d new candidates (signals + velocity)", "Tarama tamamlandı: %d yeni aday (sinyal + ivme)"), len(msg.report.NewQualified))
 		} else {
 			m.toast = fmt.Sprintf(i18n.T("Scan finished: %d new candidates (RPD: %d)", "Tarama tamamlandı: %d yeni aday (RPD: %d)"), len(msg.report.NewQualified), msg.report.LLMRequests)

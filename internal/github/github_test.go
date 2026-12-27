@@ -132,11 +132,73 @@ func TestSearchRadarParsesGraphQLResponse(t *testing.T) {
 	}
 }
 
-func TestSearchRadarMissingToken(t *testing.T) {
+func TestSearchRadarAnonymousRESTAndRateLimit(t *testing.T) {
+	rawSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/org/anon-repo/HEAD/README.md" {
+			_, _ = w.Write([]byte("# anon-repo\nFetched from raw CDN with zero API quota cost."))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer rawSrv.Close()
+
+	restSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Fatalf("expected no Authorization header in anonymous mode")
+		}
+		w.Header().Set("X-RateLimit-Remaining", "7")
+		w.Header().Set("X-RateLimit-Reset", "1800000000")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"total_count": 1,
+			"items": [{
+				"id": 42,
+				"full_name": "org/anon-repo",
+				"html_url": "https://github.com/org/anon-repo",
+				"description": "Zero-token discovery",
+				"stargazers_count": 55,
+				"forks_count": 4,
+				"open_issues_count": 2,
+				"language": "Go",
+				"topics": ["cli"],
+				"license": {"spdx_id": "MIT"},
+				"created_at": "2026-12-20T00:00:00Z",
+				"pushed_at": "2026-12-27T10:00:00Z"
+			}]
+		}`))
+	}))
+	defer restSrv.Close()
+
 	client := NewClient("")
-	_, err := client.SearchRadar(context.Background(), config.RadarConfig{}, time.Now())
+	client.RESTEndpoint = restSrv.URL
+	client.RawBaseURL = rawSrv.URL
+
+	res, err := client.SearchRadar(context.Background(), config.RadarConfig{Keywords: []string{"cli"}, BatchSize: 10}, time.Now())
+	if err != nil {
+		t.Fatalf("anonymous SearchRadar failed: %v", err)
+	}
+	if !res.Anonymous || res.RateLimit.Remaining != 7 || len(res.Repos) != 1 {
+		t.Fatalf("unexpected anonymous result: %+v", res)
+	}
+	if !strings.Contains(res.Repos[0].Readme, "raw CDN") {
+		t.Fatalf("expected raw README populated, got %q", res.Repos[0].Readme)
+	}
+
+	// Rate limit 403 must return *RateLimitError with friendly account-connect hint.
+	rlSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-RateLimit-Remaining", "0")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+	}))
+	defer rlSrv.Close()
+
+	client.RESTEndpoint = rlSrv.URL
+	_, err = client.SearchRadar(context.Background(), config.RadarConfig{Keywords: []string{"cli"}}, time.Now())
 	if err == nil {
-		t.Fatalf("expected error for missing GitHub token")
+		t.Fatalf("expected RateLimitError on HTTP 403")
+	}
+	if !strings.Contains(err.Error(), "gh auth login") {
+		t.Fatalf("expected friendly connect-account hint in rate limit error, got: %v", err)
 	}
 }
 

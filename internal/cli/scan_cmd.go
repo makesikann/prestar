@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os/signal"
 	"strings"
@@ -37,9 +36,9 @@ func newScanCmd() *cobra.Command {
 
 			ghClient := github.NewClient(cfg.EffectiveGitHubToken())
 			if strings.TrimSpace(ghClient.Token) == "" {
-				return errors.New(i18n.T(
-					"GitHub token not found: run 'gh auth login', set GITHUB_TOKEN, or run 'prestar config set github-token <TOKEN>'",
-					"GitHub token bulunamadı: 'gh auth login' çalıştırın, GITHUB_TOKEN ayarlayın veya 'prestar config set github-token <TOKEN>' komutunu kullanın",
+				fmt.Println(i18n.T(
+					"Anonymous GitHub mode active (no token required · ~10 searches/min). Connect your account ('gh auth login' or GITHUB_TOKEN) anytime for CI/release signals and higher quota.",
+					"Anonim GitHub modu aktif (token gerekmez · ~10 arama/dk). CI/release sinyalleri ve daha yüksek kota için dilediğinizde 'gh auth login' veya GITHUB_TOKEN ile hesabınızı bağlayabilirsiniz.",
 				))
 			}
 			scorer, autoNoLLM, err := llm.NewScorerOrNoop(cfg, noLLM)
@@ -91,6 +90,9 @@ func newScanCmd() *cobra.Command {
 			}
 			if rep.DBErrors > 0 {
 				fmt.Printf(i18n.T("Database write errors: %d\n", "Veritabanı yazma hatası: %d\n"), rep.DBErrors)
+			}
+			if rep.QuotaHint != "" {
+				fmt.Printf(i18n.T("Note: %s\n", "Not: %s\n"), rep.QuotaHint)
 			}
 			fmt.Println()
 			if len(rep.NewQualified) > 0 {

@@ -149,19 +149,22 @@ type RateLimit struct {
 	ResetAt   time.Time
 }
 
-// SearchResult, sorgu parçaları genelinde tekilleştirilmiş repoları bir araya getirir.
+// SearchResult aggregates deduplicated repositories across query chunks.
 type SearchResult struct {
 	Repos        []CandidateRepo
 	TotalMatched int
 	RateLimit    RateLimit
 	Queries      []string
+	Anonymous    bool
 }
 
-// Client, hafif bir net/http tabanlı GitHub GraphQL istemcisidir.
+// Client is a lightweight net/http GitHub GraphQL/REST client.
 type Client struct {
-	Token      string
-	Endpoint   string
-	HTTPClient *http.Client
+	Token        string
+	Endpoint     string
+	RESTEndpoint string
+	RawBaseURL   string
+	HTTPClient   *http.Client
 }
 
 // NewClient, makul varsayılan ayarlarla bir GitHub GraphQL istemcisi oluşturur.
@@ -175,13 +178,14 @@ func NewClient(token string) *Client {
 	}
 }
 
-// SearchRadar, bir radar profili için GraphQL aramasını çalıştırır ve sonuçları tekilleştirir.
+// SearchRadar executes a GraphQL search when authenticated, or falls back to
+// unauthenticated REST + raw.githubusercontent.com README fetching when no token is configured.
 func (c *Client) SearchRadar(ctx context.Context, radar config.RadarConfig, now time.Time) (*SearchResult, error) {
-	if strings.TrimSpace(c.Token) == "" {
-		return nil, errors.New(i18n.T("GitHub token not found: set GITHUB_TOKEN or run 'prestar config set github-token <TOKEN>'", "GitHub token bulunamadı: GITHUB_TOKEN ortam değişkenini ayarlayın veya 'prestar config set github-token <TOKEN>' çalıştırın"))
-	}
 	if now.IsZero() {
 		now = time.Now().UTC()
+	}
+	if strings.TrimSpace(c.Token) == "" {
+		return c.searchRadarREST(ctx, radar, now)
 	}
 
 	queries := BuildSearchQueries(radar, now)
