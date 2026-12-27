@@ -185,16 +185,16 @@ func TestSettingsModelPriorityReorderingAndProbe(t *testing.T) {
 
 	sm := NewSettingsModel(cfgPath, cfg, false)
 
-	// 1) Reorder fallback_providers: focus groq (#2 visible fallback) and press 'K' to move it above gemini (#1)
+	// 1) Reorder fallback_providers: focus groq (#2 visible fallback) and press 'u' to move it above gemini (#1)
 	sm.focusRowMatch(func(r settingsRow) bool {
 		return r.id == "fb_provider" && r.provider == "groq"
 	})
-	next, _ := sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'K'}})
+	next, _ := sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
 	sm = next.(SettingsModel)
 
 	visFB := sm.Config().VisibleFallbackProviders()
 	if len(visFB) != 2 || visFB[0] != "groq" || visFB[1] != "gemini" {
-		t.Fatalf("expected groq moved above gemini via 'K', got %v", visFB)
+		t.Fatalf("expected groq moved above gemini via 'u', got %v", visFB)
 	}
 	// Move groq back down with lowercase 'd'
 	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
@@ -204,7 +204,7 @@ func TestSettingsModelPriorityReorderingAndProbe(t *testing.T) {
 		t.Fatalf("expected groq moved back below gemini via 'd', got %v", visFB)
 	}
 
-	// 2) Reorder models: switch inspected model provider to gemini (idx 0) and move 2nd model up via 'u' and down via 'J'
+	// 2) Reorder models: switch inspected model provider to gemini (idx 0) and move 2nd model up via 'u' and down via 'd'
 	sm.modelProvIdx = 0
 	sm.focusRowMatch(func(r settingsRow) bool {
 		return r.id == "model_item" && r.provider == "gemini" && r.model == "gemini-3.1-flash-lite"
@@ -214,23 +214,23 @@ func TestSettingsModelPriorityReorderingAndProbe(t *testing.T) {
 	if got := sm.Config().EffectiveModels("gemini")[0]; got != "gemini-3.1-flash-lite" {
 		t.Fatalf("expected gemini-3.1-flash-lite at #1 after 'u', got %q", got)
 	}
-	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'J'}})
+	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
 	sm = next.(SettingsModel)
 	if got := sm.Config().EffectiveModels("gemini")[0]; got != "gemini-3.5-flash-lite" {
-		t.Fatalf("expected gemini-3.5-flash-lite restored to #1 after 'J', got %q", got)
+		t.Fatalf("expected gemini-3.5-flash-lite restored to #1 after 'd', got %q", got)
 	}
 
-	// 3) Switch to Tab 2 (API Keys) and reorder stored Gemini keys with 'K' and 'd' (verifying 'd' moves down, NOT deletes!)
+	// 3) Switch to Tab 2 (API Keys) and reorder stored Gemini keys with 'u' and 'd' (verifying 'd' moves down, NOT deletes!)
 	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
 	sm = next.(SettingsModel)
 	sm.focusRowMatch(func(r settingsRow) bool {
 		return r.id == "stored_key" && r.provider == "gemini" && r.keyIdx == 1
 	})
-	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'K'}})
+	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
 	sm = next.(SettingsModel)
 	stored := sm.Config().ConfigStoredKeys("gemini")
 	if len(stored) != 2 || stored[0] != "gem-second-2222" {
-		t.Fatalf("expected gem-second-2222 moved to #1 via 'K', got %v", stored)
+		t.Fatalf("expected gem-second-2222 moved to #1 via 'u', got %v", stored)
 	}
 	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
 	sm = next.(SettingsModel)

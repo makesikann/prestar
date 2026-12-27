@@ -87,7 +87,7 @@ prestar
 ### TUI Ayarlar Stüdyosu Kısayolları (`prestar config` veya `c`)
 
 - `Tab` / `1-4`: Sekme değiştir (`LLM & Fallback` · `API Anahtarları` · `Radar Profilleri` · `Filtre & Barajlar`)
-- `u` / `d` veya `K` / `J` (veya `[` / `]`): Yedek sağlayıcı, model zinciri ve API anahtarı öncelik sırasını yukarı/aşağı taşı
+- `u` / `d` (veya `[` / `]`): Yedek sağlayıcı, model zinciri ve API anahtarı öncelik sırasını yukarı/aşağı taşı
 - `t`: Seçili satırdaki API anahtarını, modeli, özel URL'yi veya GitHub token'ını canlı test et
 - `T`: GitHub GraphQL + tüm 3D fallback matrisini uçtan uca canlı test et
 - `Space` / `Enter` / `←` / `→`: Seçeneği aç/kapa veya değeri değiştir (`x`: sil)

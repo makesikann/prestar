@@ -179,11 +179,11 @@ func (m *SettingsModel) focusRowMatch(match func(settingsRow) bool) {
 }
 
 func isMoveUpKey(key string) bool {
-	return key == "K" || key == "u" || key == "[" || key == "shift+up" || key == "ctrl+up" || key == "alt+up" || key == "pgup"
+	return key == "u" || key == "[" || key == "shift+up" || key == "ctrl+up" || key == "alt+up" || key == "pgup"
 }
 
 func isMoveDownKey(key string) bool {
-	return key == "J" || key == "d" || key == "]" || key == "shift+down" || key == "ctrl+down" || key == "alt+down" || key == "pgdn"
+	return key == "d" || key == "]" || key == "shift+down" || key == "ctrl+down" || key == "alt+down" || key == "pgdn"
 }
 
 func (m *SettingsModel) openInput(mode promptTarget, provider, placeholder, initial string, secret bool) tea.Cmd {
@@ -744,7 +744,7 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 			m.saveNow("Yedek sağlayıcı listesi güncellendi")
 		case isMoveUpKey(key):
 			if idx < 0 {
-				m.toast = "Önce Space ile yedek sağlayıcıyı aktif edin, sonra u/d veya K/J ile taşıyın"
+				m.toast = "Önce Space ile yedek sağlayıcıyı aktif edin, sonra u/d ile taşıyın"
 			} else if idx == 0 {
 				m.toast = row.provider + " zaten 1. yedek sırada"
 			} else {
@@ -755,7 +755,7 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 			}
 		case isMoveDownKey(key):
 			if idx < 0 {
-				m.toast = "Önce Space ile yedek sağlayıcıyı aktif edin, sonra u/d veya K/J ile taşıyın"
+				m.toast = "Önce Space ile yedek sağlayıcıyı aktif edin, sonra u/d ile taşıyın"
 			} else if idx >= len(fb)-1 {
 				m.toast = row.provider + " zaten son yedek sırada"
 			} else {
@@ -803,7 +803,7 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 			m.saveNow(fmt.Sprintf("%s model zincirinden çıkarıldı: %s", prov, row.model))
 		case isMoveUpKey(key):
 			if idx < 0 {
-				m.toast = "Önce Space ile modeli zincire ekleyin, sonra u/d veya K/J ile taşıyın"
+				m.toast = "Önce Space ile modeli zincire ekleyin, sonra u/d ile taşıyın"
 			} else if idx == 0 {
 				m.toast = row.model + " zaten 1. sırada"
 			} else {
@@ -816,7 +816,7 @@ func (m SettingsModel) handleLLMTabRow(row settingsRow, key string) (tea.Model, 
 			}
 		case isMoveDownKey(key):
 			if idx < 0 {
-				m.toast = "Önce Space ile modeli zincire ekleyin, sonra u/d veya K/J ile taşıyın"
+				m.toast = "Önce Space ile modeli zincire ekleyin, sonra u/d ile taşıyın"
 			} else if idx >= len(active)-1 {
 				m.toast = row.model + " zaten son sırada"
 			} else {
@@ -1116,7 +1116,7 @@ func (m SettingsModel) buildRows() []settingsRow {
 			settingsRow{kind: itemAction, id: "concurrency", label: "Eşzamanlı Worker (concurrency)", value: fmt.Sprintf("< %d >", m.cfg.LLM.Concurrency)},
 			settingsRow{kind: itemAction, id: "delay_ms", label: "İstek Arası Bekleme (RPM koruma)", value: fmt.Sprintf("< %d ms >", m.cfg.LLM.RequestDelayMs)},
 			settingsRow{kind: itemAction, id: "save_unscored", label: "Sıfır Veri Kaybı ([--] Son Halka)", value: boolCheck(m.cfg.LLM.SaveUnscoredOnFailure)},
-			settingsRow{kind: itemHeader, label: "── Yedek Sağlayıcı Sırası (Space: aç/kapa · u/d veya K/J: taşı · t: test) ──"},
+			settingsRow{kind: itemHeader, label: "── Yedek Sağlayıcı Sırası (Space: aç/kapa · u/d: taşı · t: test) ──"},
 		)
 		fb := m.cfg.VisibleFallbackProviders()
 		for rankIdx, p := range fb {
@@ -1143,7 +1143,7 @@ func (m SettingsModel) buildRows() []settingsRow {
 
 		inspectedProv := config.AllProviders()[m.modelProvIdx]
 		rows = append(rows,
-			settingsRow{kind: itemHeader, label: "── Sağlayıcı Model Zinciri (Space: aç/kapa · u/d veya K/J: taşı · t: test) ──"},
+			settingsRow{kind: itemHeader, label: "── Sağlayıcı Model Zinciri (Space: aç/kapa · u/d: taşı · t: test) ──"},
 			settingsRow{kind: itemAction, id: "model_provider_picker", label: "Düzenlenen Model Listesi", value: "< " + inspectedProv + " >"},
 		)
 		activeModels := m.cfg.EffectiveModels(inspectedProv)
@@ -1186,7 +1186,7 @@ func (m SettingsModel) buildRows() []settingsRow {
 			settingsRow{kind: itemAction, id: "test_chain_btn", label: "[GitHub & Tüm Aktif API Anahtarlarını Test Et]", value: "Enter/T"},
 			settingsRow{kind: itemHeader, label: "── GitHub GraphQL Erişimi (Enter: düzenle · t: test · x: temizle) ──"},
 			settingsRow{kind: itemAction, id: "github_token", label: "GitHub Token", value: ghVal},
-			settingsRow{kind: itemHeader, label: "── Çoklu LLM Anahtarları (Enter: ekle · u/d veya K/J: taşı · t: test · x: sil) ──"},
+			settingsRow{kind: itemHeader, label: "── Çoklu LLM Anahtarları (Enter: ekle · u/d: taşı · t: test · x: sil) ──"},
 		)
 		for _, p := range []string{"gemini", "groq", "openai", "anthropic"} {
 			allKeys := m.cfg.EffectiveAPIKeys(p)
@@ -1376,7 +1376,7 @@ func (m SettingsModel) View() string {
 	if m.tab == settingsTabRadars && m.editingRadar != "" {
 		backHint = "Esc: radar listesine dön"
 	}
-	b.WriteString(tuiDim.Render("Tab/1-4: sekme · ↑/↓: gezin · Space/Enter/←/→: değiştir · u/d veya K/J: öncelik taşı · t/T: API test · " + backHint))
+	b.WriteString(tuiDim.Render("Tab/1-4: sekme · ↑/↓: gezin · Space/Enter/←/→: değiştir · u/d: öncelik taşı · t/T: API test · " + backHint))
 	return b.String()
 }
 

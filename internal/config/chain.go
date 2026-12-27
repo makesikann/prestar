@@ -352,7 +352,7 @@ func (c *Config) EffectiveModels(provider string) []string {
 
 	var list []string
 	if len(configured) > 0 {
-		// Respect exact user-configured ordering so priority moves (K/J, u/d) are never overridden.
+		// Respect exact user-configured ordering so priority moves (u/d) are never overridden.
 		list = append(list, configured...)
 		if strings.EqualFold(c.LLM.Provider, p) {
 			m := strings.TrimSpace(c.LLM.Model)
