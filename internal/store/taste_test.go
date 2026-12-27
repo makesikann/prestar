@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -114,5 +115,42 @@ func TestPickDiverseSamplesAvoidsSingleDayEchoChamber(t *testing.T) {
 	}
 	if !found["g/1"] || !found["z/1"] {
 		t.Fatalf("expected Go/Systems and Zig/Security represented for diversity, got %+v", picked)
+	}
+}
+
+func TestLoadTasteProfileClampsAfterAccumulation(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	// 4 OLDER Go bookmarks
+	for i := range 4 {
+		ts := now.Add(-time.Duration(30+i) * 24 * time.Hour)
+		if err := st.SaveNewRepo(ctx, &Repo{
+			FullName: fmt.Sprintf("old/go-%d", i), GitHubID: int64(10 + i), URL: "https://github.com/old/go",
+			Language: "Go", Status: StatusBookmarked, RepoCreatedAt: ts, RepoPushedAt: ts,
+			RadarName: "devtools-cli", FirstSeenAt: ts, LastSeenAt: ts,
+		}); err != nil {
+			t.Fatalf("SaveNewRepo old: %v", err)
+		}
+	}
+	// 10 NEWER Go dismissals (net majority is -6 * 0.75 = -4.5 -> clamped to -3.0, NOT 0.0!)
+	for i := range 10 {
+		ts := now.Add(-time.Duration(i) * time.Minute)
+		if err := st.SaveNewRepo(ctx, &Repo{
+			FullName: fmt.Sprintf("new/go-%d", i), GitHubID: int64(100 + i), URL: "https://github.com/new/go",
+			Language: "Go", Status: StatusDismissed, RepoCreatedAt: ts, RepoPushedAt: ts,
+			RadarName: "devtools-cli", FirstSeenAt: ts, LastSeenAt: ts,
+		}); err != nil {
+			t.Fatalf("SaveNewRepo new: %v", err)
+		}
+	}
+
+	tp, err := st.LoadTasteProfile(ctx)
+	if err != nil {
+		t.Fatalf("LoadTasteProfile: %v", err)
+	}
+	if got := tp.LanguageScores["go"]; got != -maxTasteLangWeight {
+		t.Fatalf("expected net Go weight %v after post-loop clamp, got %v", -maxTasteLangWeight, got)
 	}
 }

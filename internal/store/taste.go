@@ -42,7 +42,7 @@ func (p TasteProfile) HasSignals() bool {
 	return p.TotalBookmarks > 0 || p.TotalDismissed > 0
 }
 
-// ScoreAdjustment returns a bounded rank/balanced adjustment in [-12, +12]
+// ScoreAdjustment returns a bounded rank/balanced adjustment in [-6, +6]
 // derived from the user's past bookmark and dismiss decisions.
 func (p TasteProfile) ScoreAdjustment(lang string, topics, llmTags []string) float64 {
 	if !p.HasSignals() {
@@ -168,7 +168,7 @@ LIMIT 1000`
 		}
 
 		if l := strings.ToLower(strings.TrimSpace(lang)); l != "" {
-			prof.LanguageScores[l] = clampFloat(prof.LanguageScores[l]+langDelta, -maxTasteLangWeight, maxTasteLangWeight)
+			prof.LanguageScores[l] += langDelta
 		}
 		seen := make(map[string]struct{}, len(topics)+len(llmTags))
 		for _, list := range [][]string{topics, llmTags} {
@@ -181,7 +181,7 @@ LIMIT 1000`
 					continue
 				}
 				seen[t] = struct{}{}
-				prof.TopicScores[t] = clampFloat(prof.TopicScores[t]+tagDelta, -maxTasteTagWeight, maxTasteTagWeight)
+				prof.TopicScores[t] += tagDelta
 			}
 		}
 
@@ -213,6 +213,14 @@ LIMIT 1000`
 	}
 	if err := rows.Err(); err != nil {
 		return TasteProfile{}, fmt.Errorf("error iterating taste rows: %w", err)
+	}
+
+	// Clamp once after accumulating all rows so older minorities cannot cancel a newer majority.
+	for l, v := range prof.LanguageScores {
+		prof.LanguageScores[l] = clampFloat(v, -maxTasteLangWeight, maxTasteLangWeight)
+	}
+	for t, v := range prof.TopicScores {
+		prof.TopicScores[t] = clampFloat(v, -maxTasteTagWeight, maxTasteTagWeight)
 	}
 
 	prof.Liked = pickDiverseSamples(likedCandidates, maxTasteSamples)

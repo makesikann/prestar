@@ -44,14 +44,14 @@ func DiscoverModels(ctx context.Context, cfg *config.Config, provider string) ([
 		if key == "" {
 			return nil, errors.New(i18n.T("no Gemini API key configured", "kayıtlı Gemini API anahtarı yok"))
 		}
-		endpoint = "https://generativelanguage.googleapis.com/v1beta/models"
+		endpoint = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100"
 		headers["x-goog-api-key"] = key
 	case "anthropic":
 		key := cfg.EffectiveAPIKey("anthropic")
 		if key == "" {
 			return nil, errors.New(i18n.T("no Anthropic API key configured", "kayıtlı Anthropic API anahtarı yok"))
 		}
-		endpoint = "https://api.anthropic.com/v1/models"
+		endpoint = "https://api.anthropic.com/v1/models?limit=100"
 		headers["x-api-key"] = key
 		headers["anthropic-version"] = "2023-06-01"
 	case "groq":
