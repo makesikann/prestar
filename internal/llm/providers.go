@@ -59,17 +59,31 @@ func ResolveModel(provider, configuredModel string) string {
 
 // NewScorer constructs a 3D FallbackScorer from Config (or NoopScorer when forceNoLLM is true).
 func NewScorer(cfg *config.Config, forceNoLLM bool) (Scorer, error) {
+	scorer, autoNoLLM, err := NewScorerOrNoop(cfg, forceNoLLM)
+	if err != nil {
+		return nil, err
+	}
+	if autoNoLLM {
+		provider := strings.ToLower(strings.TrimSpace(cfg.LLM.Provider))
+		return nil, fmt.Errorf("%s API anahtarı bulunamadı: 'prestar config' TUI ekranından veya 'prestar config add-key %s <KEY>' ile anahtar ekleyin", provider, provider)
+	}
+	return scorer, nil
+}
+
+// NewScorerOrNoop constructs a 3D FallbackScorer from Config, gracefully degrading to NoopScorer
+// (autoNoLLM=true) when no cloud API key or reachable local Ollama is configured.
+func NewScorerOrNoop(cfg *config.Config, forceNoLLM bool) (Scorer, bool, error) {
 	if forceNoLLM || cfg == nil {
-		return NoopScorer{}, nil
+		return NoopScorer{}, false, nil
 	}
 	provider := strings.ToLower(strings.TrimSpace(cfg.LLM.Provider))
 	if provider == "" || provider == "none" {
-		return NoopScorer{}, nil
+		return NoopScorer{}, false, nil
 	}
 	switch provider {
 	case "gemini", "openai", "groq", "ollama", "anthropic":
 	default:
-		return nil, fmt.Errorf("desteklenmeyen LLM sağlayıcısı: %q", provider)
+		return nil, false, fmt.Errorf("desteklenmeyen LLM sağlayıcısı: %q", provider)
 	}
 
 	chain := cfg.BuildFallbackChain()
@@ -89,9 +103,9 @@ func NewScorer(cfg *config.Config, forceNoLLM bool) (Scorer, error) {
 	}
 
 	if len(active) == 0 && !hasCloudTarget {
-		return nil, fmt.Errorf("%s API anahtarı bulunamadı: 'prestar config' TUI ekranından veya 'prestar config add-key %s <KEY>' ile anahtar ekleyin", provider, provider)
+		return NoopScorer{}, true, nil
 	}
-	return NewFallbackScorer(active), nil
+	return NewFallbackScorer(active), false, nil
 }
 
 // GeminiScorer calls Google Gemini/Gemma generateContent on v1beta.

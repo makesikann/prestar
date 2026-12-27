@@ -368,3 +368,64 @@ func TestExploreModelInboxSeenAndDismissedTab(t *testing.T) {
 		t.Fatalf("expected all 3 seen repos visible in ALL tab, got %d", len(m.repos))
 	}
 }
+
+func TestExploreModelNoLLMModeViewAndRightPane(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "prestar.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	now := time.Now().UTC()
+	if err := st.SaveNewRepo(context.Background(), &store.Repo{
+		FullName:      "org/no-llm-demo",
+		GitHubID:      42,
+		URL:           "https://github.com/org/no-llm-demo",
+		Description:   "Fast zero-config CLI",
+		Language:      "Go",
+		Stars:         55,
+		Forks:         7,
+		OpenIssues:    3,
+		Topics:        []string{"cli", "tui"},
+		ReadmeExcerpt: "# no-llm-demo\n\nA fast Go tool.\nBuilt for speed.",
+		RepoCreatedAt: now.Add(-48 * time.Hour),
+		RepoPushedAt:  now,
+		RadarName:     "devtools-cli",
+		Status:        store.StatusNew,
+		FirstSeenAt:   now,
+		LastSeenAt:    now,
+		ScoredAt:      nil,
+	}); err != nil {
+		t.Fatalf("SaveNewRepo: %v", err)
+	}
+
+	cfg := config.DefaultConfig()
+	cfg.LLM.Provider = "none"
+	m := NewExploreModel(cfg, st)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 35})
+	m = next.(ExploreModel)
+	next, _ = m.Update(m.loadReposCmd()())
+	m = next.(ExploreModel)
+
+	view := m.View()
+	for _, want := range []string{"mod:no-llm", "README Önizlemesi:", "cli, tui", "'u'"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("expected %q in no-llm View(), got:\n%s", want, view)
+		}
+	}
+}
+
+func TestInitWizardDefaultsToNoneWithoutKeys(t *testing.T) {
+	for _, envKey := range []string{"GEMINI_API_KEY", "GEMINI_API_KEYS", "OPENAI_API_KEY", "OPENAI_API_KEYS", "GROQ_API_KEY", "GROQ_API_KEYS", "ANTHROPIC_API_KEY", "ANTHROPIC_API_KEYS"} {
+		t.Setenv(envKey, "")
+	}
+	m := NewInitWizardModel(config.DefaultConfig())
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter}) // stepLanguage -> stepProvider
+	m = next.(InitWizardModel)
+	if m.step != stepProvider {
+		t.Fatalf("expected stepProvider, got %v", m.step)
+	}
+	if got := m.providers[m.cursor]; got != "none" {
+		t.Fatalf("expected default provider cursor on 'none' when no keys exist, got %q", got)
+	}
+}

@@ -54,8 +54,9 @@ type reposLoadedMsg struct {
 }
 
 type scanFinishedMsg struct {
-	report *scanner.ScanReport
-	err    error
+	report    *scanner.ScanReport
+	autoNoLLM bool
+	err       error
 }
 
 type rescoreFinishedMsg struct {
@@ -195,14 +196,15 @@ func (m *ExploreModel) applySearchFilter() {
 func (m ExploreModel) runScanCmd() tea.Cmd {
 	return func() tea.Msg {
 		ghClient := github.NewClient(m.cfg.EffectiveGitHubToken())
-		scorer, err := llm.NewScorer(m.cfg, false)
+		scorer, autoNoLLM, err := llm.NewScorerOrNoop(m.cfg, false)
 		if err != nil {
 			return scanFinishedMsg{err: err}
 		}
 		rep, err := scanner.Run(context.Background(), m.cfg, m.store, ghClient, scorer, scanner.ScanOptions{
 			RadarName: m.radarNames[m.radarIdx],
+			NoLLM:     autoNoLLM,
 		})
-		return scanFinishedMsg{report: rep, err: err}
+		return scanFinishedMsg{report: rep, autoNoLLM: autoNoLLM, err: err}
 	}
 }
 
@@ -267,7 +269,11 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.errMsg = ""
-		m.toast = fmt.Sprintf("Tarama tamamlandı: %d yeni aday (RPD: %d)", len(msg.report.NewQualified), msg.report.LLMRequests)
+		if msg.autoNoLLM {
+			m.toast = fmt.Sprintf("No-LLM tarama tamamlandı: %d yeni aday (sinyal+ivme)", len(msg.report.NewQualified))
+		} else {
+			m.toast = fmt.Sprintf("Tarama tamamlandı: %d yeni aday (RPD: %d)", len(msg.report.NewQualified), msg.report.LLMRequests)
+		}
 		return m, m.loadReposCmd()
 	case rescoreFinishedMsg:
 		m.scanning = false
@@ -505,7 +511,12 @@ func (m ExploreModel) View() string {
 	if m.radarNames[m.radarIdx] != "" {
 		radarLabel = m.radarNames[m.radarIdx]
 	}
-	metaBar := fmt.Sprintf("radar:%s · sort:%s · min:%d+ · (%d)", radarLabel, sortModes[m.sortIdx], m.minScore, len(m.repos))
+	var metaBar string
+	if m.isNoLLMMode() {
+		metaBar = fmt.Sprintf("radar:%s · sort:%s · mod:no-llm (sinyal+ivme) · (%d)", radarLabel, sortModes[m.sortIdx], len(m.repos))
+	} else {
+		metaBar = fmt.Sprintf("radar:%s · sort:%s · min:%d+ · (%d)", radarLabel, sortModes[m.sortIdx], m.minScore, len(m.repos))
+	}
 	if !m.searching && m.searchInput.Value() != "" {
 		metaBar += fmt.Sprintf(" · ara:%q", m.searchInput.Value())
 	}
@@ -665,7 +676,15 @@ func (m ExploreModel) renderRightPane(maxW int) string {
 	case store.StatusDismissed:
 		sigs = append(sigs, tuiErrStyle.Render("gizli"))
 	}
-	b.WriteString(strings.Join(sigs, "  ") + "\n\n")
+	b.WriteString(strings.Join(sigs, "  ") + "\n")
+	if r.ScoredAt == nil {
+		pushed := "-"
+		if !r.RepoPushedAt.IsZero() {
+			pushed = r.RepoPushedAt.Format("2006-01-02")
+		}
+		b.WriteString(tuiDim.Render(fmt.Sprintf("Fork: %d · Açık Issue: %d · Son Commit: %s", r.Forks, r.OpenIssues, pushed)) + "\n")
+	}
+	b.WriteString("\n")
 
 	if r.LLMSummary != "" {
 		b.WriteString(tuiSectionHead.Render("Özet:") + "\n" + wrapStyle.Render(r.LLMSummary) + "\n\n")
@@ -675,10 +694,50 @@ func (m ExploreModel) renderRightPane(maxW int) string {
 	if r.LLMWhyNotable != "" {
 		b.WriteString(tuiSectionHead.Render("Neden Önemli:") + "\n" + wrapStyle.Render(r.LLMWhyNotable) + "\n\n")
 	}
+	if r.ScoredAt == nil && strings.TrimSpace(r.ReadmeExcerpt) != "" {
+		if preview := previewReadmeLines(r.ReadmeExcerpt, 10, 620); preview != "" {
+			b.WriteString(tuiSectionHead.Render("README Önizlemesi:") + "\n" + wrapStyle.Render(preview) + "\n\n")
+		}
+	}
 	if len(r.LLMTags) > 0 {
 		b.WriteString(tuiDim.Render("Etiketler: " + strings.Join(r.LLMTags, ", ")))
+	} else if r.ScoredAt == nil && len(r.Topics) > 0 {
+		b.WriteString(tuiDim.Render("Topics: "+strings.Join(r.Topics, ", ")) + "\n")
+	}
+	if r.ScoredAt == nil {
+		b.WriteString("\n" + tuiDim.Render("İpucu: LLM anahtarı ekleyince 'u' ile bu adayı puanlayabilirsiniz."))
 	}
 	return b.String()
+}
+
+func (m ExploreModel) isNoLLMMode() bool {
+	if m.cfg == nil {
+		return false
+	}
+	return strings.EqualFold(m.cfg.LLM.Provider, "none") || len(m.cfg.BuildFallbackChain()) == 0
+}
+
+func previewReadmeLines(raw string, maxLines, maxRunes int) string {
+	var kept []string
+	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" && len(kept) == 0 {
+			continue
+		}
+		if trimmed == "" {
+			continue
+		}
+		kept = append(kept, trimmed)
+		if len(kept) >= maxLines {
+			break
+		}
+	}
+	joined := strings.Join(kept, "\n")
+	runes := []rune(joined)
+	if len(runes) > maxRunes {
+		return string(runes[:maxRunes-1]) + "…"
+	}
+	return joined
 }
 
 func maxInt(a, b int) int {

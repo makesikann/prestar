@@ -39,9 +39,12 @@ func newWatchCmd() *cobra.Command {
 			}
 
 			ghClient := github.NewClient(cfg.EffectiveGitHubToken())
-			scorer, err := llm.NewScorer(cfg, noLLM)
+			scorer, autoNoLLM, err := llm.NewScorerOrNoop(cfg, noLLM)
 			if err != nil {
 				return err
+			}
+			if autoNoLLM {
+				fmt.Println("Not: LLM API anahtarı ayarlı değil — Katı Sinyal & İvme Modu (--no-llm) ile taranıyor (sonradan 'prestar config' ile LLM ekleyebilirsiniz).")
 			}
 
 			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -51,7 +54,7 @@ func newWatchCmd() *cobra.Command {
 				fmt.Printf("[%s] Tarama başlatılıyor...\n", time.Now().Format("15:04:05"))
 				rep, err := scanner.Run(ctx, cfg, st, ghClient, scorer, scanner.ScanOptions{
 					RadarName: radarName,
-					NoLLM:     noLLM,
+					NoLLM:     noLLM || autoNoLLM,
 				})
 				if err != nil {
 					fmt.Printf("Tarama hatası: %v\n", err)

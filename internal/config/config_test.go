@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -287,6 +288,41 @@ func TestSaveIsAtomicAndLeavesNoTempFiles(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].Name() != "config.toml" {
 		t.Fatalf("expected only config.toml in dir, got %v", entries)
+	}
+}
+
+func TestEffectiveGitHubTokenGHCLIFallback(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv("GH_TOKEN", "")
+
+	origLookup := ghTokenLookup
+	ghTokenOnce = sync.Once{}
+	ghTokenCached = ""
+	ghTokenLookup = func() string { return "gho_from_cli_test_1234" }
+	t.Cleanup(func() {
+		ghTokenLookup = origLookup
+		ghTokenOnce = sync.Once{}
+		ghTokenCached = ""
+	})
+
+	cfg := DefaultConfig()
+	if got := cfg.EffectiveGitHubToken(); got != "gho_from_cli_test_1234" {
+		t.Fatalf("expected gh-cli token, got %q", got)
+	}
+	if src := cfg.GitHubTokenSource(); src != "gh-cli" {
+		t.Fatalf("expected source gh-cli, got %q", src)
+	}
+
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+	if err := Save(cfgPath, cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if contains(string(raw), "gho_from_cli_test_1234") {
+		t.Fatalf("gh-cli token leaked into saved config.toml")
 	}
 }
 

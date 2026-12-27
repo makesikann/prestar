@@ -1,12 +1,16 @@
 package config
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -333,7 +337,23 @@ func Save(path string, cfg *Config) error {
 	return nil
 }
 
-// EffectiveGitHubToken resolves GITHUB_TOKEN > GH_TOKEN > config.github_token.
+var (
+	ghTokenOnce   sync.Once
+	ghTokenCached string
+	ghTokenLookup = defaultGHTokenLookup
+)
+
+func defaultGHTokenLookup() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "gh", "auth", "token").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// EffectiveGitHubToken resolves GITHUB_TOKEN > GH_TOKEN > config.github_token > `gh auth token`.
 func (c *Config) EffectiveGitHubToken() string {
 	if v := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); v != "" {
 		return v
@@ -341,7 +361,27 @@ func (c *Config) EffectiveGitHubToken() string {
 	if v := strings.TrimSpace(os.Getenv("GH_TOKEN")); v != "" {
 		return v
 	}
-	return strings.TrimSpace(c.GitHubToken)
+	if v := strings.TrimSpace(c.GitHubToken); v != "" {
+		return v
+	}
+	ghTokenOnce.Do(func() {
+		ghTokenCached = ghTokenLookup()
+	})
+	return ghTokenCached
+}
+
+// GitHubTokenSource returns "env", "config", "gh-cli", or "" depending on where the active token originates.
+func (c *Config) GitHubTokenSource() string {
+	if strings.TrimSpace(os.Getenv("GITHUB_TOKEN")) != "" || strings.TrimSpace(os.Getenv("GH_TOKEN")) != "" {
+		return "env"
+	}
+	if strings.TrimSpace(c.GitHubToken) != "" {
+		return "config"
+	}
+	if c.EffectiveGitHubToken() != "" {
+		return "gh-cli"
+	}
+	return ""
 }
 
 // EffectiveDBPath resolves PRESTAR_DB_PATH > config.db_path > ~/.config/prestar/prestar.db.

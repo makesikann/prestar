@@ -1179,7 +1179,10 @@ func (m SettingsModel) buildRows() []settingsRow {
 
 	case settingsTabKeys:
 		ghVal := config.MaskSecret(m.cfg.EffectiveGitHubToken())
-		if m.cfg.GitHubToken == "" && m.cfg.EffectiveGitHubToken() != "" {
+		switch m.cfg.GitHubTokenSource() {
+		case "gh-cli":
+			ghVal += " [GH CLI]"
+		case "env":
 			ghVal += " [ENV]"
 		}
 		rows = append(rows,

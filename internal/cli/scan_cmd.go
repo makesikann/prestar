@@ -31,14 +31,17 @@ func newScanCmd() *cobra.Command {
 			}
 
 			ghClient := github.NewClient(cfg.EffectiveGitHubToken())
-			scorer, err := llm.NewScorer(cfg, noLLM)
+			scorer, autoNoLLM, err := llm.NewScorerOrNoop(cfg, noLLM)
 			if err != nil {
 				return err
+			}
+			if autoNoLLM {
+				fmt.Println("Not: LLM API anahtarı ayarlı değil — Katı Sinyal & İvme Modu (--no-llm) ile taranıyor (sonradan 'prestar config' ile LLM ekleyebilirsiniz).")
 			}
 
 			rep, err := scanner.Run(context.Background(), cfg, st, ghClient, scorer, scanner.ScanOptions{
 				RadarName: radarName,
-				NoLLM:     noLLM,
+				NoLLM:     noLLM || autoNoLLM,
 				OnProgress: func(msg string) {
 					fmt.Println(msg)
 				},

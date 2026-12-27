@@ -88,7 +88,7 @@ func (m InitWizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case stepLanguage:
 				m.cfg.Language = m.languages[m.cursor]
 				m.step = stepProvider
-				m.cursor = 0
+				m.cursor = m.defaultProviderCursor()
 			case stepProvider:
 				p := m.providers[m.cursor]
 				m.cfg.LLM.Provider = p
@@ -125,9 +125,12 @@ func (m InitWizardModel) View() string {
 	var b strings.Builder
 	b.WriteString(wizTitle.Render("prestar — İlk Kurulum Sihirbazı") + "\n")
 
-	if m.cfg.EffectiveGitHubToken() != "" {
+	switch m.cfg.GitHubTokenSource() {
+	case "gh-cli":
+		b.WriteString(wizBadge.Render("[✓ GitHub CLI (gh auth token) algılandı]") + "\n\n")
+	case "env", "config":
 		b.WriteString(wizBadge.Render("[✓ GITHUB_TOKEN algılandı]") + "\n\n")
-	} else {
+	default:
 		b.WriteString(wizDim.Render("[!] GITHUB_TOKEN ortam değişkeni bulunamadı (sonra ayarlanabilir)") + "\n\n")
 	}
 
@@ -151,10 +154,10 @@ func (m InitWizardModel) View() string {
 			if p != "ollama" && p != "none" && m.cfg.EffectiveAPIKey(p) != "" {
 				badge = " " + wizBadge.Render("[✓ ORTAM DEĞİŞKENİ ALGILANDI]")
 			}
-			line := p
+			line := providerWizardLabel(p)
 			if i == m.cursor {
 				prefix = "> "
-				line = wizSelected.Render(p)
+				line = wizSelected.Render(line)
 			}
 			b.WriteString(prefix + line + badge + "\n")
 		}
@@ -183,6 +186,39 @@ func (m InitWizardModel) View() string {
 // Config returns the resulting configuration from the wizard.
 func (m InitWizardModel) Config() *config.Config {
 	return m.cfg
+}
+
+func (m InitWizardModel) defaultProviderCursor() int {
+	for i, p := range m.providers {
+		if p != "ollama" && p != "none" && m.cfg.EffectiveAPIKey(p) != "" {
+			return i
+		}
+	}
+	for i, p := range m.providers {
+		if p == "none" {
+			return i
+		}
+	}
+	return 0
+}
+
+func providerWizardLabel(p string) string {
+	switch p {
+	case "none":
+		return "none — LLM'siz Hızlı Başlangıç (0 API anahtarı · katı filtre + ★/gün ivme)"
+	case "gemini":
+		return "gemini — Google AI Studio (500 RPD ücretsiz kota, önerilen)"
+	case "groq":
+		return "groq — Hızlı Llama 3.3"
+	case "openai":
+		return "openai — OpenAI / Özel Proxy Base URL"
+	case "anthropic":
+		return "anthropic — Claude Haiku"
+	case "ollama":
+		return "ollama — Lokal model (kota yok)"
+	default:
+		return p
+	}
 }
 
 // RunInitWizard launches the interactive onboarding wizard and saves configPath on completion.

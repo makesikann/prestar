@@ -132,6 +132,27 @@ func TestGeminiKeySentViaHeaderNotQuery(t *testing.T) {
 	}
 }
 
+func TestNewScorerOrNoopAutoDegradesWithoutKeys(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "")
+	t.Setenv("GEMINI_API_KEYS", "")
+	cfg := config.DefaultConfig()
+	cfg.LLM.Provider = "gemini"
+	cfg.LLM.FallbackProviders = []string{}
+
+	scorer, autoNoLLM, err := NewScorerOrNoop(cfg, false)
+	if err != nil || !autoNoLLM {
+		t.Fatalf("expected autoNoLLM=true, err=nil, got autoNoLLM=%v err=%v", autoNoLLM, err)
+	}
+	if scorer.Name() != "none" {
+		t.Fatalf("expected none (NoopScorer), got %q", scorer.Name())
+	}
+
+	// NewScorer (used by rescore / 'u') must still return an error prompting for a key.
+	if _, err := NewScorer(cfg, false); err == nil {
+		t.Fatalf("expected NewScorer to error when no API keys are configured")
+	}
+}
+
 func TestGemma16KPayloadAdaptation(t *testing.T) {
 	var captured map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
