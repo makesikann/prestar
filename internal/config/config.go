@@ -284,13 +284,16 @@ func Load(explicitPath string) (*Config, string, bool, error) {
 	return cfg, path, true, nil
 }
 
-// Save writes the configuration to disk as TOML.
+// Save writes the configuration to disk atomically as TOML.
 func Save(path string, cfg *Config) error {
 	if cfg == nil {
 		return fmt.Errorf("cannot save nil config")
 	}
 	dir := filepath.Dir(path)
-	if dir != "" && dir != "." {
+	if dir == "" {
+		dir = "."
+	}
+	if dir != "." {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return fmt.Errorf("create config dir %q: %w", dir, err)
 		}
@@ -299,9 +302,34 @@ func Save(path string, cfg *Config) error {
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+
+	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
+	if err != nil {
 		return fmt.Errorf("write config %q: %w", path, err)
 	}
+	tmpName := tmp.Name()
+	renamed := false
+	defer func() {
+		if !renamed {
+			_ = tmp.Close()
+			_ = os.Remove(tmpName)
+		}
+	}()
+
+	if _, err := tmp.Write(data); err != nil {
+		return fmt.Errorf("write config %q: %w", path, err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return fmt.Errorf("write config %q: %w", path, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("write config %q: %w", path, err)
+	}
+	_ = os.Chmod(tmpName, 0o600)
+	if err := os.Rename(tmpName, path); err != nil {
+		return fmt.Errorf("write config %q: %w", path, err)
+	}
+	renamed = true
 	return nil
 }
 

@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -152,7 +154,10 @@ func (g *GeminiScorer) ScoreMulti(ctx context.Context, inputs []ScoreInput) (map
 }
 
 func (g *GeminiScorer) complete(ctx context.Context, sysPrompt, userPrompt string) (string, error) {
-	url := fmt.Sprintf("%s/models/%s:generateContent?key=%s", strings.TrimRight(g.BaseURL, "/"), g.Model, g.APIKey)
+	endpointURL := fmt.Sprintf("%s/models/%s:generateContent", strings.TrimRight(g.BaseURL, "/"), g.Model)
+	headers := map[string]string{
+		"x-goog-api-key": g.APIKey,
+	}
 	var body map[string]any
 	if g.isGemmaModel() {
 		// Gemma models on v1beta work best with instructions embedded in user content and without responseMimeType.
@@ -185,7 +190,7 @@ func (g *GeminiScorer) complete(ctx context.Context, sysPrompt, userPrompt strin
 		}
 	}
 
-	raw, err := postJSONWithRetry(ctx, g.HTTPClient, url, nil, body, g.FastFail)
+	raw, err := postJSONWithRetry(ctx, g.HTTPClient, endpointURL, headers, body, g.FastFail)
 	if err != nil {
 		return "", err
 	}
@@ -363,7 +368,7 @@ func (a *AnthropicScorer) complete(ctx context.Context, sysPrompt, userPrompt st
 	return resp.Content[0].Text, nil
 }
 
-func postJSONWithRetry(ctx context.Context, client *http.Client, url string, headers map[string]string, payload any, fastFail bool) ([]byte, error) {
+func postJSONWithRetry(ctx context.Context, client *http.Client, reqURL string, headers map[string]string, payload any, fastFail bool) ([]byte, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 75 * time.Second}
 	}
@@ -389,7 +394,7 @@ func postJSONWithRetry(ctx context.Context, client *http.Client, url string, hea
 			}
 		}
 
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(bodyBytes))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(bodyBytes))
 		if err != nil {
 			return nil, fmt.Errorf("create LLM request: %w", err)
 		}
@@ -400,7 +405,12 @@ func postJSONWithRetry(ctx context.Context, client *http.Client, url string, hea
 
 		resp, err := client.Do(req)
 		if err != nil {
-			lastErr = fmt.Errorf("LLM request failed: %w", err)
+			var urlErr *url.Error
+			if errors.As(err, &urlErr) {
+				lastErr = fmt.Errorf("LLM request failed: %s %s: %w", urlErr.Op, redactURL(reqURL), urlErr.Err)
+			} else {
+				lastErr = fmt.Errorf("LLM request failed: %w", err)
+			}
 			continue
 		}
 		raw, readErr := io.ReadAll(resp.Body)
@@ -424,4 +434,13 @@ func postJSONWithRetry(ctx context.Context, client *http.Client, url string, hea
 		return raw, nil
 	}
 	return nil, lastErr
+}
+
+func redactURL(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	u.RawQuery = ""
+	return u.String()
 }

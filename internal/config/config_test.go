@@ -260,6 +260,36 @@ func TestSetPrimaryProviderModelReorderAndCustomOpenAIEndpoint(t *testing.T) {
 	}
 }
 
+func TestSaveIsAtomicAndLeavesNoTempFiles(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.toml")
+
+	cfg1 := DefaultConfig()
+	cfg1.Language = "turkish"
+	if err := Save(cfgPath, cfg1); err != nil {
+		t.Fatalf("first Save: %v", err)
+	}
+
+	cfg2 := DefaultConfig()
+	cfg2.Language = "english"
+	if err := Save(cfgPath, cfg2); err != nil {
+		t.Fatalf("second Save: %v", err)
+	}
+
+	loaded, _, exists, err := Load(cfgPath)
+	if err != nil || !exists || loaded.Language != "english" {
+		t.Fatalf("expected loaded language english, got exists=%v err=%v lang=%q", exists, err, loaded.Language)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "config.toml" {
+		t.Fatalf("expected only config.toml in dir, got %v", entries)
+	}
+}
+
 func contains(s, sub string) bool {
 	return len(s) >= len(sub) && (s == sub || len(sub) == 0 || indexString(s, sub) >= 0)
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/makesikann/prestar/internal/config"
 )
@@ -84,6 +85,50 @@ func TestFallbackScorer3TierCircuitBreaker(t *testing.T) {
 	summary := fs.Stats().SummaryLine()
 	if !strings.Contains(summary, "devre dışı:") || !strings.Contains(summary, "401") || !strings.Contains(summary, "429") || strings.Contains(summary, "bad-key-1111") {
 		t.Fatalf("unexpected SummaryLine (must show masked tripped reasons without leaking raw key): %q", summary)
+	}
+}
+
+func TestGeminiKeySentViaHeaderNotQuery(t *testing.T) {
+	var gotQueryKey string
+	var gotHeaderKey string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQueryKey = r.URL.Query().Get("key")
+		gotHeaderKey = r.Header.Get("x-goog-api-key")
+		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"{\"score\":8,\"category\":\"CLI\",\"summary\":\"Header ok\",\"why_notable\":\"Secure\",\"tags\":[\"go\"],\"is_noise\":false}"}]}}]}`))
+	}))
+	defer srv.Close()
+
+	gem := &GeminiScorer{
+		APIKey:     "secret-key-123456",
+		Model:      "gemini-3.5-flash-lite",
+		BaseURL:    srv.URL,
+		HTTPClient: srv.Client(),
+	}
+	res, err := gem.Score(context.Background(), ScoreInput{FullName: "org/header-test"})
+	if err != nil || res.Score != 8 {
+		t.Fatalf("Gemini Score failed: %+v, err=%v", res, err)
+	}
+	if gotQueryKey != "" {
+		t.Fatalf("expected empty ?key= query param, got %q", gotQueryKey)
+	}
+	if gotHeaderKey != "secret-key-123456" {
+		t.Fatalf("expected x-goog-api-key header, got %q", gotHeaderKey)
+	}
+
+	// Network/connection error must never leak the API key.
+	badGem := &GeminiScorer{
+		APIKey:     "LEAKCHECK-987654321",
+		Model:      "gemini-3.5-flash-lite",
+		BaseURL:    "http://127.0.0.1:1",
+		HTTPClient: &http.Client{Timeout: 2 * time.Second},
+		FastFail:   true,
+	}
+	_, err = badGem.Score(context.Background(), ScoreInput{FullName: "org/err-test"})
+	if err == nil {
+		t.Fatalf("expected error from unreachable endpoint")
+	}
+	if strings.Contains(err.Error(), "LEAKCHECK") {
+		t.Fatalf("API key leaked into error message: %v", err)
 	}
 }
 

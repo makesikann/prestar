@@ -291,3 +291,94 @@ func TestSeenStatusAndMarkAllNewAsSeen(t *testing.T) {
 		t.Fatalf("unexpected stats after MarkAllNewAsSeen: %+v, err=%v", stats, err)
 	}
 }
+
+func TestSaveNewRepoUpsertPreservesSnapshotsAndTriage(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	scoredAt1 := now
+
+	if err := st.SaveNewRepo(ctx, &Repo{
+		FullName:      "org/upsert-test",
+		GitHubID:      101,
+		URL:           "https://github.com/org/upsert-test",
+		Stars:         10,
+		RepoCreatedAt: now.Add(-48 * time.Hour),
+		RepoPushedAt:  now,
+		RadarName:     "devtools-cli",
+		LLMScore:      7,
+		LLMCategory:   "CLI",
+		Status:        StatusNew,
+		FirstSeenAt:   now,
+		LastSeenAt:    now,
+		ScoredAt:      &scoredAt1,
+	}); err != nil {
+		t.Fatalf("initial SaveNewRepo: %v", err)
+	}
+	if err := st.UpdateStatus(ctx, "org/upsert-test", StatusBookmarked); err != nil {
+		t.Fatalf("UpdateStatus: %v", err)
+	}
+	if err := st.UpdateSeenRepo(ctx, RepoSeenUpdate{
+		FullName:     "org/upsert-test",
+		URL:          "https://github.com/org/upsert-test",
+		Stars:        20,
+		RepoPushedAt: now.Add(6 * time.Hour),
+		SeenAt:       now.Add(6 * time.Hour),
+	}); err != nil {
+		t.Fatalf("UpdateSeenRepo: %v", err)
+	}
+
+	scoredAt2 := now.Add(12 * time.Hour)
+	if err := st.SaveNewRepo(ctx, &Repo{
+		FullName:      "org/upsert-test",
+		GitHubID:      101,
+		URL:           "https://github.com/org/upsert-test",
+		Stars:         30,
+		RepoCreatedAt: now.Add(24 * time.Hour),
+		RepoPushedAt:  now.Add(12 * time.Hour),
+		RadarName:     "devtools-cli",
+		LLMScore:      9,
+		LLMCategory:   "CLI",
+		Status:        StatusNew,
+		FirstSeenAt:   now.Add(24 * time.Hour),
+		LastSeenAt:    now.Add(12 * time.Hour),
+		ScoredAt:      &scoredAt2,
+	}); err != nil {
+		t.Fatalf("upsert SaveNewRepo: %v", err)
+	}
+
+	snaps, err := st.GetSnapshots(ctx, "org/upsert-test")
+	if err != nil || len(snaps) != 3 {
+		t.Fatalf("expected 3 snapshots preserved, got %d (err=%v)", len(snaps), err)
+	}
+	got, err := st.GetRepo(ctx, "org/upsert-test")
+	if err != nil {
+		t.Fatalf("GetRepo: %v", err)
+	}
+	if got.Status != StatusBookmarked || got.LLMScore != 9 || got.Stars != 30 || !got.FirstSeenAt.Equal(now) {
+		t.Fatalf("unexpected repo after upsert: %+v", got)
+	}
+
+	// Unscored SaveNewRepo must not clobber existing LLM score or scored_at.
+	if err := st.SaveNewRepo(ctx, &Repo{
+		FullName:      "org/upsert-test",
+		GitHubID:      101,
+		URL:           "https://github.com/org/upsert-test",
+		Stars:         35,
+		RepoCreatedAt: now,
+		RepoPushedAt:  now.Add(13 * time.Hour),
+		RadarName:     "devtools-cli",
+		FirstSeenAt:   now,
+		LastSeenAt:    now.Add(13 * time.Hour),
+		ScoredAt:      nil,
+	}); err != nil {
+		t.Fatalf("unscored SaveNewRepo: %v", err)
+	}
+	got2, err := st.GetRepo(ctx, "org/upsert-test")
+	if err != nil {
+		t.Fatalf("GetRepo after unscored upsert: %v", err)
+	}
+	if got2.LLMScore != 9 || got2.ScoredAt == nil {
+		t.Fatalf("expected existing LLMScore=9 and non-nil ScoredAt preserved, got %+v", got2)
+	}
+}

@@ -211,7 +211,8 @@ WHERE full_name = ?`
 	return nil
 }
 
-// SaveNewRepo inserts a newly scored repository and its initial star snapshot.
+// SaveNewRepo performs an idempotent upsert of a repository and records a star snapshot,
+// preserving existing snapshots, user triage status, and first_seen_at on conflict.
 func (s *Store) SaveNewRepo(ctx context.Context, r *Repo) error {
 	if r == nil {
 		return fmt.Errorf("cannot save nil repo")
@@ -251,14 +252,41 @@ func (s *Store) SaveNewRepo(ctx context.Context, r *Repo) error {
 	defer func() { _ = tx.Rollback() }()
 
 	const insertRepo = `
-INSERT OR REPLACE INTO repos (
+INSERT INTO repos (
     full_name, github_id, url, description, language, license_spdx,
     has_ci, has_release, stars, forks, open_issues, good_first_issues, help_wanted_issues,
     topics_json, readme_excerpt, repo_created_at, repo_pushed_at, radar_name,
     llm_score, llm_category, llm_summary, llm_why_notable, llm_tags_json,
     is_noise, status, velocity_per_day, velocity_source,
     first_seen_at, last_seen_at, scored_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(full_name) DO UPDATE SET
+    github_id = excluded.github_id,
+    url = excluded.url,
+    description = excluded.description,
+    language = excluded.language,
+    license_spdx = excluded.license_spdx,
+    has_ci = excluded.has_ci,
+    has_release = excluded.has_release,
+    stars = excluded.stars,
+    forks = excluded.forks,
+    open_issues = excluded.open_issues,
+    good_first_issues = excluded.good_first_issues,
+    help_wanted_issues = excluded.help_wanted_issues,
+    topics_json = excluded.topics_json,
+    readme_excerpt = excluded.readme_excerpt,
+    repo_pushed_at = excluded.repo_pushed_at,
+    radar_name = excluded.radar_name,
+    velocity_per_day = excluded.velocity_per_day,
+    velocity_source = excluded.velocity_source,
+    last_seen_at = excluded.last_seen_at,
+    llm_score = CASE WHEN excluded.scored_at IS NOT NULL THEN excluded.llm_score ELSE repos.llm_score END,
+    llm_category = CASE WHEN excluded.scored_at IS NOT NULL THEN excluded.llm_category ELSE repos.llm_category END,
+    llm_summary = CASE WHEN excluded.scored_at IS NOT NULL THEN excluded.llm_summary ELSE repos.llm_summary END,
+    llm_why_notable = CASE WHEN excluded.scored_at IS NOT NULL THEN excluded.llm_why_notable ELSE repos.llm_why_notable END,
+    llm_tags_json = CASE WHEN excluded.scored_at IS NOT NULL THEN excluded.llm_tags_json ELSE repos.llm_tags_json END,
+    is_noise = CASE WHEN excluded.scored_at IS NOT NULL THEN excluded.is_noise ELSE repos.is_noise END,
+    scored_at = COALESCE(excluded.scored_at, repos.scored_at)`
 
 	_, err = tx.ExecContext(ctx, insertRepo,
 		r.FullName, r.GitHubID, r.URL, r.Description, r.Language, r.LicenseSPDX,
