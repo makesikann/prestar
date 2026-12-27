@@ -97,6 +97,7 @@ prestar rescore --unscored-only
 
 - `Tab` / `1-4`: Switch tab (`Radar Profiles` · `Filters & Thresholds` · `API Keys` · `LLM & Fallback`)
 - `u` / `d` (or `[` / `]`): Move fallback providers, model chains, and API key priority order up/down
+- `L` (`Shift+L`): Toggle UI & LLM summary language live (`[EN]` / `[TR]`)
 - `f`: Fetch live available models from the selected provider's `/models` endpoint
 - `t`: Live API probe for the selected API key, model, custom URL, or GitHub token
 - `T`: End-to-end live probe of GitHub GraphQL + the full 3D fallback matrix

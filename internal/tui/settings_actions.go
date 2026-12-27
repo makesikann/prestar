@@ -130,6 +130,18 @@ func (m SettingsModel) handleRowAction(row settingsRow, key string) (tea.Model, 
 		}
 		return m, nil
 	}
+	if row.id == "language" {
+		if key == "left" || key == "right" || key == "h" || key == "l" || key == " " || key == "enter" {
+			if strings.EqualFold(m.cfg.Language, "english") {
+				m.cfg.Language = "turkish"
+			} else {
+				m.cfg.Language = "english"
+			}
+			i18n.SetLanguage(m.cfg.Language)
+			m.saveNow(i18n.T("Language: ", "Dil: ") + m.cfg.Language)
+		}
+		return m, nil
+	}
 	switch m.tab {
 	case settingsTabLLM:
 		return m.handleLLMTabRow(row, key)

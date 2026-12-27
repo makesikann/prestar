@@ -150,10 +150,10 @@ func TestSettingsModelTabsAndAutoSave(t *testing.T) {
 	cfg := config.DefaultConfig()
 	sm := NewSettingsModel(cfgPath, cfg, false)
 
-	// Switch to tab 4 (LLM & Fallback): rows 0=test_chain_btn, 1=primary_provider, 2=language, 3=batch_size
+	// Switch to tab 4 (LLM & Fallback): rows 0=test_chain_btn, 1=primary_provider, 2=batch_size
 	next, _ := sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'4'}})
 	sm = next.(SettingsModel)
-	for range 3 {
+	for range 2 {
 		next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyDown})
 		sm = next.(SettingsModel)
 	}

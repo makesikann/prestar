@@ -21,7 +21,6 @@ func (m SettingsModel) buildRows() []settingsRow {
 		rows = append(rows,
 			settingsRow{kind: itemAction, id: "test_chain_btn", label: i18n.T("[Test Active API & Fallback Chain]", "[Aktif API & Fallback Zincirini Test Et]"), value: i18n.T("t: selected · T: full chain", "t: seçili · T: tüm zincir")},
 			settingsRow{kind: itemAction, id: "primary_provider", label: i18n.T("Primary Provider", "Birincil Sağlayıcı"), value: "< " + m.cfg.LLM.Provider + " >"},
-			settingsRow{kind: itemAction, id: "language", label: i18n.T("Language (UI & LLM)", "Dil (Arayüz & LLM)"), value: "< " + m.cfg.Language + " >"},
 			settingsRow{kind: itemAction, id: "batch_size", label: i18n.T("RPD Batch Size (batch_size)", "RPD Paket Boyutu (batch_size)"), value: fmt.Sprintf(i18n.T("< %d repos / single HTTP req >", "< %d repo / tek HTTP isteği >"), m.cfg.LLM.BatchSize)},
 			settingsRow{kind: itemAction, id: "max_repos", label: i18n.T("Cap per Scan (max_repos)", "Tarama Başına Tavan (max_repos)"), value: fmt.Sprintf(i18n.T("< %d repos >", "< %d repo >"), m.cfg.LLM.MaxReposPerScan)},
 			settingsRow{kind: itemAction, id: "concurrency", label: i18n.T("Concurrent Workers (concurrency)", "Eşzamanlı Worker (concurrency)"), value: fmt.Sprintf("< %d >", m.cfg.LLM.Concurrency)},
@@ -196,6 +195,8 @@ func (m SettingsModel) buildRows() []settingsRow {
 
 	case settingsTabDefaults:
 		rows = append(rows,
+			settingsRow{kind: itemHeader, label: i18n.T("── General & Language ──", "── Genel & Dil ──")},
+			settingsRow{kind: itemAction, id: "language", label: i18n.T("Language (UI & LLM)", "Dil (Arayüz & LLM)"), value: "< " + m.cfg.Language + " >"},
 			settingsRow{kind: itemHeader, label: i18n.T("── Global Quality Thresholds & 0-Token Go Filter ──", "── Global Kalite Barajları ve 0-Token Go Filtresi ──")},
 			settingsRow{kind: itemAction, id: "min_score", label: i18n.T("Minimum LLM Score (min_score)", "Minimum LLM Puan Barajı (min_score)"), value: fmt.Sprintf("< %d / 10 >", m.cfg.Defaults.MinScore)},
 			settingsRow{kind: itemAction, id: "min_readme", label: i18n.T("Minimum README Length", "Minimum README Uzunluğu"), value: fmt.Sprintf(i18n.T("< %d chars >", "< %d karakter >"), m.cfg.Defaults.MinReadmeChars)},
@@ -234,7 +235,11 @@ func (m SettingsModel) View() string {
 			tabs = append(tabs, tuiTabInactive.Render(title))
 		}
 	}
-	b.WriteString(fmt.Sprintf("%s  %s\n", tuiHeaderStyle.Render(i18n.T("prestar settings", "prestar ayarlar")), strings.Join(tabs, " ")))
+	langBadge := "[EN]"
+	if i18n.IsTurkish() {
+		langBadge = "[TR]"
+	}
+	b.WriteString(fmt.Sprintf("%s  %s  %s\n", tuiHeaderStyle.Render(i18n.T("prestar settings", "prestar ayarlar")), strings.Join(tabs, " "), tuiDim.Render(langBadge)))
 
 	totalW := m.width
 	if totalW <= 0 {
@@ -282,7 +287,7 @@ func (m SettingsModel) View() string {
 	if m.tab == settingsTabRadars && m.editingRadar != "" {
 		backHint = i18n.T("Esc: back to radar list", "Esc: radar listesine dön")
 	}
-	b.WriteString(tuiDim.Render(i18n.T("Tab/1-4: tab · ↑/↓: navigate · Space/Enter/←/→: change · u/d: reorder · t/T: API test · ", "Tab/1-4: sekme · ↑/↓: gezin · Space/Enter/←/→: değiştir · u/d: öncelik taşı · t/T: API test · ") + backHint))
+	b.WriteString(tuiDim.Render(i18n.T("Tab/1-4: tab · ↑/↓: navigate · Space/Enter/←/→: change · u/d: reorder · L: lang · t/T: API test · ", "Tab/1-4: sekme · ↑/↓: gezin · Space/Enter/←/→: değiştir · u/d: öncelik taşı · L: dil · t/T: API test · ") + backHint))
 	return b.String()
 }
 

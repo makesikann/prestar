@@ -376,6 +376,15 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case "T":
 			return m.startFullChainProbe()
+		case "L":
+			if strings.EqualFold(m.cfg.Language, "english") {
+				m.cfg.Language = "turkish"
+			} else {
+				m.cfg.Language = "english"
+			}
+			i18n.SetLanguage(m.cfg.Language)
+			m.saveNow(i18n.T("Language: ", "Dil: ") + m.cfg.Language)
+			return m, nil
 		case "t":
 			if len(rows) > 0 && m.cursor < len(rows) {
 				return m.startContextualProbe(rows[m.cursor])
