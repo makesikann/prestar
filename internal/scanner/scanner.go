@@ -161,19 +161,28 @@ func Run(ctx context.Context, cfg *config.Config, st *store.Store, ghClient *git
 					return nil, fmt.Errorf(i18n.T("failed to fetch snapshots for %q: %w", "anlık görüntüler getirilemedi %q: %w"), c.FullName, err)
 				}
 				vel, velSrc := rank.CalculateVelocity(c.Stars, c.CreatedAt, now, snaps)
+				hasCI, hasRelease := c.HasCI, c.HasRelease
+				gfi, hw := c.GoodFirstIssues, c.HelpWantedIssues
+				if res.Anonymous {
+					// Anonymous REST search does not populate CI/release/label counts; keep existing values.
+					hasCI = existing.HasCI
+					hasRelease = existing.HasRelease
+					gfi = existing.GoodFirstIssues
+					hw = existing.HelpWantedIssues
+				}
 				if err := st.UpdateSeenRepo(ctx, store.RepoSeenUpdate{
 					FullName:         c.FullName,
 					URL:              c.URL,
 					Description:      c.Description,
 					Language:         c.Language,
 					LicenseSPDX:      c.LicenseSPDX,
-					HasCI:            c.HasCI,
-					HasRelease:       c.HasRelease,
+					HasCI:            hasCI,
+					HasRelease:       hasRelease,
 					Stars:            c.Stars,
 					Forks:            c.Forks,
 					OpenIssues:       c.OpenIssues,
-					GoodFirstIssues:  c.GoodFirstIssues,
-					HelpWantedIssues: c.HelpWantedIssues,
+					GoodFirstIssues:  gfi,
+					HelpWantedIssues: hw,
 					Topics:           c.Topics,
 					ReadmeExcerpt:    dec.CleanedReadme,
 					RepoPushedAt:     c.PushedAt,

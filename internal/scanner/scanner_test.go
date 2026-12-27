@@ -370,3 +370,82 @@ func TestBudgetTrimmedCandidatesSavedUnscoredAndFirstError(t *testing.T) {
 		t.Fatalf("expected org/trimmed-two saved unscored in SQLite, got %+v", trimmed)
 	}
 }
+
+func TestAnonymousScanPreservesExistingSignals(t *testing.T) {
+	rawSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("Anonymous REST README text for testing. ", 12)))
+	}))
+	defer rawSrv.Close()
+
+	restSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-RateLimit-Remaining", "9")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"total_count": 1,
+			"items": [{
+				"id": 701,
+				"full_name": "org/rich-signals",
+				"html_url": "https://github.com/org/rich-signals",
+				"description": "Updated desc",
+				"stargazers_count": 120,
+				"forks_count": 8,
+				"open_issues_count": 6,
+				"language": "Go",
+				"license": {"spdx_id": "MIT"},
+				"created_at": "2026-12-20T00:00:00Z",
+				"pushed_at": "2026-12-27T12:00:00Z"
+			}]
+		}`))
+	}))
+	defer restSrv.Close()
+
+	st, err := store.Open(filepath.Join(t.TempDir(), "prestar.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	now := time.Now().UTC()
+	if err := st.SaveNewRepo(context.Background(), &store.Repo{
+		FullName:         "org/rich-signals",
+		GitHubID:         701,
+		URL:              "https://github.com/org/rich-signals",
+		Language:         "Go",
+		LicenseSPDX:      "MIT",
+		HasCI:            true,
+		HasRelease:       true,
+		GoodFirstIssues:  4,
+		HelpWantedIssues: 2,
+		Stars:            100,
+		LLMScore:         9,
+		RepoCreatedAt:    now.Add(-7 * 24 * time.Hour),
+		RepoPushedAt:     now.Add(-2 * time.Hour),
+		RadarName:        "systems-infra",
+		Status:           store.StatusNew,
+		FirstSeenAt:      now.Add(-24 * time.Hour),
+		LastSeenAt:       now.Add(-24 * time.Hour),
+		ScoredAt:         &now,
+	}); err != nil {
+		t.Fatalf("SaveNewRepo: %v", err)
+	}
+
+	gh := github.NewClient("") // anonymous REST
+	gh.RESTEndpoint = restSrv.URL
+	gh.RawBaseURL = rawSrv.URL
+
+	cfg := config.DefaultConfig()
+	if _, err := Run(context.Background(), cfg, st, gh, alwaysFailScorer{}, ScanOptions{RadarName: "systems-infra", NoLLM: true, Now: now}); err != nil {
+		t.Fatalf("anonymous Run: %v", err)
+	}
+
+	after, err := st.GetRepo(context.Background(), "org/rich-signals")
+	if err != nil {
+		t.Fatalf("GetRepo: %v", err)
+	}
+	if !after.HasCI || !after.HasRelease || after.GoodFirstIssues != 4 || after.HelpWantedIssues != 2 {
+		t.Fatalf("expected GraphQL signals preserved during anonymous scan, got %+v", after)
+	}
+	if after.Stars != 120 {
+		t.Fatalf("expected stars updated to 120, got %d", after.Stars)
+	}
+}
