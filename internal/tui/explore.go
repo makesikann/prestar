@@ -270,7 +270,7 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.errMsg = ""
 		if msg.autoNoLLM {
-			m.toast = fmt.Sprintf("No-LLM tarama tamamlandı: %d yeni aday (sinyal+ivme)", len(msg.report.NewQualified))
+			m.toast = fmt.Sprintf("Tarama tamamlandı: %d yeni aday (sinyal + ivme)", len(msg.report.NewQualified))
 		} else {
 			m.toast = fmt.Sprintf("Tarama tamamlandı: %d yeni aday (RPD: %d)", len(msg.report.NewQualified), msg.report.LLMRequests)
 		}
@@ -357,8 +357,8 @@ func (m ExploreModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = 0
 			return m, m.loadReposCmd()
 		case "m":
-			if m.isNoLLMMode() && !m.hasScoredRepos() {
-				m.toast = "No-LLM modunda puan barajı devre dışı (sinyal+ivme aktif)"
+			if m.isSignalsMode() && !m.hasScoredRepos() {
+				m.toast = "signals modunda puan barajı kullanılmıyor (ivme ve sinyaller aktif)"
 				return m, nil
 			}
 			nextMin := minScores[0]
@@ -516,10 +516,10 @@ func (m ExploreModel) View() string {
 		radarLabel = m.radarNames[m.radarIdx]
 	}
 	var metaBar string
-	if m.isNoLLMMode() {
-		metaBar = fmt.Sprintf("radar:%s · sort:%s · mod:no-llm (sinyal+ivme) · (%d)", radarLabel, sortModes[m.sortIdx], len(m.repos))
+	if m.isSignalsMode() {
+		metaBar = fmt.Sprintf("radar:%s · sort:%s · signals · (%d)", radarLabel, sortModes[m.sortIdx], len(m.repos))
 	} else {
-		metaBar = fmt.Sprintf("radar:%s · sort:%s · min:%d+ · (%d)", radarLabel, sortModes[m.sortIdx], m.minScore, len(m.repos))
+		metaBar = fmt.Sprintf("radar:%s · sort:%s · ai:%d+ · (%d)", radarLabel, sortModes[m.sortIdx], m.minScore, len(m.repos))
 	}
 	if !m.searching && m.searchInput.Value() != "" {
 		metaBar += fmt.Sprintf(" · ara:%q", m.searchInput.Value())
@@ -552,7 +552,7 @@ func (m ExploreModel) View() string {
 	} else if m.toast != "" {
 		b.WriteString(tuiToastStyle.Render(m.toast) + "\n")
 	}
-	b.WriteString(tuiDim.Render("↑/↓ · 1-4:sekme · o:aç(okundu) · v:okundu · A:tümü okundu · b:favori · x:gizle · /:ara · m:baraj · f:radar · s:sıra · r:tara · u:puansız · c:ayar · q:çık"))
+	b.WriteString(tuiDim.Render("↑/↓ · 1-4:sekme · o:aç(okundu) · v:okundu · A:tümü okundu · b:favori · x:gizle · /:ara · m:baraj · f:radar · s:sıra · r:tara · u:puanla · c:ayar · q:çık"))
 	return b.String()
 }
 
@@ -595,8 +595,12 @@ func (m ExploreModel) renderLeftPane(maxW, maxH int) string {
 		start = m.cursor - maxH + 1
 	}
 
-	// Reserve ~18 runes for prefix + score pill + velocity tag so repo name truncates cleanly without breaking ANSI codes.
+	signalsMode := m.isSignalsMode()
+	// Reserve space for prefix + velocity tag (+ score pill when shown) so repo name truncates cleanly without breaking ANSI codes.
 	nameBudget := maxInt(14, maxW-19)
+	if signalsMode {
+		nameBudget = maxInt(14, maxW-14)
+	}
 
 	var lines []string
 	for i := start; i < len(m.repos) && len(lines) < maxH; i++ {
@@ -612,18 +616,27 @@ func (m ExploreModel) renderLeftPane(maxW, maxH int) string {
 		case store.StatusDismissed:
 			mark = tuiDim.Render("x")
 		}
-		pill := formatScorePill(r)
 		vel := formatVelocityTag(r.VelocityPerDay)
+		showPill := r.ScoredAt != nil || !signalsMode
 
 		name := r.FullName
 		if nameRunes := []rune(name); len(nameRunes) > nameBudget {
 			name = string(nameRunes[:nameBudget-1]) + "…"
 		}
 
-		if i == m.cursor {
-			lines = append(lines, fmt.Sprintf("%s %s %s %s %s", tuiCursorArrow.Render(">"), mark, pill, tuiActiveItem.Render(name), vel))
+		if showPill {
+			pill := formatScorePill(r)
+			if i == m.cursor {
+				lines = append(lines, fmt.Sprintf("%s %s %s %s %s", tuiCursorArrow.Render(">"), mark, pill, tuiActiveItem.Render(name), vel))
+			} else {
+				lines = append(lines, fmt.Sprintf("  %s %s %s %s", mark, pill, name, vel))
+			}
 		} else {
-			lines = append(lines, fmt.Sprintf("  %s %s %s %s", mark, pill, name, vel))
+			if i == m.cursor {
+				lines = append(lines, fmt.Sprintf("%s %s %s %s", tuiCursorArrow.Render(">"), mark, tuiActiveItem.Render(name), vel))
+			} else {
+				lines = append(lines, fmt.Sprintf("  %s %s %s", mark, name, vel))
+			}
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -645,7 +658,7 @@ func (m ExploreModel) renderRightPane(maxW int) string {
 	b.WriteString(tuiActiveItem.Render(title) + "\n")
 	b.WriteString(tuiDim.Render(r.URL) + "\n\n")
 
-	scoreBadge := formatScorePill(r)
+	signalsMode := m.isSignalsMode()
 	lang := r.Language
 	if lang == "" {
 		lang = "-"
@@ -654,8 +667,14 @@ func (m ExploreModel) renderRightPane(maxW int) string {
 	if lic == "" {
 		lic = "-"
 	}
-	b.WriteString(fmt.Sprintf("Puan: %s · ★ %d %s (%s) · %s · %s\n",
-		scoreBadge, r.Stars, formatVelocityTag(r.VelocityPerDay), r.VelocitySource, lang, lic))
+	if r.ScoredAt == nil && signalsMode {
+		b.WriteString(fmt.Sprintf("★ %d %s (%s) · %s · %s\n",
+			r.Stars, formatVelocityTag(r.VelocityPerDay), r.VelocitySource, lang, lic))
+	} else {
+		scoreBadge := formatScorePill(r)
+		b.WriteString(fmt.Sprintf("Puan: %s · ★ %d %s (%s) · %s · %s\n",
+			scoreBadge, r.Stars, formatVelocityTag(r.VelocityPerDay), r.VelocitySource, lang, lic))
+	}
 
 	var sigs []string
 	if r.HasCI {
@@ -708,12 +727,8 @@ func (m ExploreModel) renderRightPane(maxW int) string {
 	} else if r.ScoredAt == nil && len(r.Topics) > 0 {
 		b.WriteString(tuiDim.Render("Topics: "+strings.Join(r.Topics, ", ")) + "\n")
 	}
-	if r.ScoredAt == nil {
-		if m.isNoLLMMode() {
-			b.WriteString("\n" + tuiDim.Render("İpucu: LLM anahtarı ekleyince 'u' ile bu adayı puanlayabilirsiniz."))
-		} else {
-			b.WriteString("\n" + tuiDim.Render("İpucu: Bu adayı puanlamak için 'u' kullanabilirsiniz."))
-		}
+	if r.ScoredAt == nil && !signalsMode {
+		b.WriteString("\n" + tuiDim.Render("İpucu: Bu adayı puanlamak için 'u' kullanabilirsiniz."))
 	}
 	return b.String()
 }
@@ -727,7 +742,7 @@ func (m ExploreModel) hasScoredRepos() bool {
 	return false
 }
 
-func (m ExploreModel) isNoLLMMode() bool {
+func (m ExploreModel) isSignalsMode() bool {
 	if m.cfg == nil {
 		return false
 	}

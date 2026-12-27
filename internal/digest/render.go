@@ -43,7 +43,7 @@ func RenderTerminalList(repos []store.Repo) string {
 		}
 		scoreBadge := fmt.Sprintf("[%d/10]", r.LLMScore)
 		if r.ScoredAt == nil {
-			scoreBadge = "[no-llm]"
+			scoreBadge = "[signal]"
 		}
 
 		line := fmt.Sprintf("%2d. %s %s%s", i+1, styleScore.Render(scoreBadge), styleRepoName.Render(r.FullName), bookmark)
@@ -102,7 +102,7 @@ func RenderMarkdown(repos []store.Repo, opts MarkdownOptions) string {
 	for i, r := range repos {
 		scoreText := fmt.Sprintf("%d/10", r.LLMScore)
 		if r.ScoredAt == nil {
-			scoreText = "no-llm"
+			scoreText = "signal"
 		}
 		b.WriteString(fmt.Sprintf("## %d. [%s](%s) (`%s` · ★ %d · `+%.1f/gün`)\n\n", i+1, r.FullName, r.URL, scoreText, r.Stars, r.VelocityPerDay))
 

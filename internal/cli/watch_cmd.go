@@ -44,7 +44,7 @@ func newWatchCmd() *cobra.Command {
 				return err
 			}
 			if autoNoLLM {
-				fmt.Println("Not: LLM API anahtarı ayarlı değil — Katı Sinyal & İvme Modu (--no-llm) ile taranıyor (sonradan 'prestar config' ile LLM ekleyebilirsiniz).")
+				fmt.Println("Sinyal ve ivme modu aktif (API anahtarı gerekmez). İsterseniz 'prestar config' ile AI özet ve puanlama ekleyebilirsiniz.")
 			}
 
 			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -80,6 +80,6 @@ func newWatchCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&intervalStr, "interval", "6h", "Tarama aralığı (ör. 1h, 6h, 30m)")
-	cmd.Flags().BoolVar(&noLLM, "no-llm", false, "LLM puanlaması olmadan tara")
+	cmd.Flags().BoolVar(&noLLM, "no-llm", false, "Yalnızca deterministik GitHub sinyalleri ve yıldız ivmesiyle tara")
 	return cmd
 }

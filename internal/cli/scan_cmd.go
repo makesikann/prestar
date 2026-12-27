@@ -36,7 +36,7 @@ func newScanCmd() *cobra.Command {
 				return err
 			}
 			if autoNoLLM {
-				fmt.Println("Not: LLM API anahtarı ayarlı değil — Katı Sinyal & İvme Modu (--no-llm) ile taranıyor (sonradan 'prestar config' ile LLM ekleyebilirsiniz).")
+				fmt.Println("Sinyal ve ivme modu aktif (API anahtarı gerekmez). İsterseniz 'prestar config' ile AI özet ve puanlama ekleyebilirsiniz.")
 			}
 
 			rep, err := scanner.Run(context.Background(), cfg, st, ghClient, scorer, scanner.ScanOptions{
@@ -77,6 +77,6 @@ func newScanCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVar(&noLLM, "no-llm", false, "LLM puanlaması olmadan sadece katı GitHub filtreleriyle tara")
+	cmd.Flags().BoolVar(&noLLM, "no-llm", false, "Yalnızca deterministik GitHub sinyalleri ve yıldız ivmesiyle tara")
 	return cmd
 }

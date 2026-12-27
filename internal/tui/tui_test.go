@@ -369,7 +369,7 @@ func TestExploreModelInboxSeenAndDismissedTab(t *testing.T) {
 	}
 }
 
-func TestExploreModelNoLLMModeViewAndRightPane(t *testing.T) {
+func TestExploreModelSignalsModeViewAndRightPane(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "prestar.db"))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
@@ -378,16 +378,16 @@ func TestExploreModelNoLLMModeViewAndRightPane(t *testing.T) {
 
 	now := time.Now().UTC()
 	if err := st.SaveNewRepo(context.Background(), &store.Repo{
-		FullName:      "org/no-llm-demo",
+		FullName:      "org/signals-demo",
 		GitHubID:      42,
-		URL:           "https://github.com/org/no-llm-demo",
+		URL:           "https://github.com/org/signals-demo",
 		Description:   "Fast zero-config CLI",
 		Language:      "Go",
 		Stars:         55,
 		Forks:         7,
 		OpenIssues:    3,
 		Topics:        []string{"cli", "tui"},
-		ReadmeExcerpt: "# no-llm-demo\n\nA fast Go tool.\nBuilt for speed.",
+		ReadmeExcerpt: "# signals-demo\n\nA fast Go tool.\nBuilt for speed.",
 		RepoCreatedAt: now.Add(-48 * time.Hour),
 		RepoPushedAt:  now,
 		RadarName:     "devtools-cli",
@@ -408,28 +408,35 @@ func TestExploreModelNoLLMModeViewAndRightPane(t *testing.T) {
 	m = next.(ExploreModel)
 
 	view := m.View()
-	for _, want := range []string{"mod:no-llm", "README Önizlemesi:", "cli, tui", "'u'"} {
+	for _, want := range []string{"signals", "README Önizlemesi:", "cli, tui"} {
 		if !strings.Contains(view, want) {
-			t.Fatalf("expected %q in no-llm View(), got:\n%s", want, view)
+			t.Fatalf("expected %q in signals View(), got:\n%s", want, view)
+		}
+	}
+	for _, unwanted := range []string{"mod:no-llm", "[--]", "LLM anahtarı ekleyince"} {
+		if strings.Contains(view, unwanted) {
+			t.Fatalf("unexpected negative framing %q in signals View():\n%s", unwanted, view)
 		}
 	}
 
-	// Pressing 'm' in no-llm mode shows informational toast without changing minScore.
+	// Pressing 'm' in signals mode shows informational toast without changing minScore.
 	origMin := m.minScore
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
 	m = next.(ExploreModel)
-	if !strings.Contains(m.toast, "No-LLM modunda") || m.minScore != origMin {
-		t.Fatalf("expected no-llm m-key toast and unchanged minScore=%d, got toast=%q minScore=%d", origMin, m.toast, m.minScore)
+	if !strings.Contains(m.toast, "signals modunda") || m.minScore != origMin {
+		t.Fatalf("expected signals m-key toast and unchanged minScore=%d, got toast=%q minScore=%d", origMin, m.toast, m.minScore)
 	}
 
-	// When an LLM key IS configured, unscored repo hint should not ask to add an API key.
+	// When an LLM key IS configured, unscored repo shows ai:7+, [--] badge, and quiet 'u' hint.
 	cfgWithLLM := config.DefaultConfig()
 	cfgWithLLM.LLM.Provider = "gemini"
 	_, _ = cfgWithLLM.AddAPIKey("gemini", "test-key-123456")
 	m.cfg = cfgWithLLM
 	viewWithLLM := m.View()
-	if !strings.Contains(viewWithLLM, "Bu adayı puanlamak için 'u' kullanabilirsiniz.") {
-		t.Fatalf("expected contextual 'u' hint when LLM is configured, got:\n%s", viewWithLLM)
+	for _, want := range []string{"ai:7+", "[--]", "Bu adayı puanlamak için 'u' kullanabilirsiniz."} {
+		if !strings.Contains(viewWithLLM, want) {
+			t.Fatalf("expected %q in View() when AI is configured, got:\n%s", want, viewWithLLM)
+		}
 	}
 }
 

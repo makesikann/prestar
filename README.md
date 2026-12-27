@@ -27,26 +27,24 @@ CGO_ENABLED=0 go build -o prestar ./cmd/prestar
 ## Hızlı Başlangıç
 
 ```bash
-# Kurulum sihirbazı veya doğrudan TUI Ayarlar Stüdyosu
+prestar scan
+prestar
+```
+
+Kurulumdan hemen sonra GitHub mühendislik sinyalleri (lisans, CI/release, README derinliği) ve yıldız ivmesiyle (`★/gün`) kutudan çıktığı gibi çalışır. İsterseniz `prestar config` üzerinden herhangi bir LLM anahtarı ekleyerek Türkçe/İngilizce özet, gürültü filtresi ve 1–10 puanlama katmanını açabilirsiniz.
+
+```bash
+# Opsiyonel: Kurulum sihirbazı veya TUI Ayarlar Stüdyosu
 prestar init
 prestar config
 
 # CLI üzerinden çoklu anahtar ekleme, zinciri görme ve canlı API testi
-prestar config set github-token ghp_...
 prestar config add-key gemini AIzaKey1...
-prestar config add-key gemini AIzaKey2...
-prestar config add-key groq gsk_...
 prestar config chain
 prestar config test --all
 
-# Aktif radarları tarayın
-prestar scan
-
-# Sadece puansız ([--]) kalan adayları tamamlayın (veya tümünü yeniden kalibre edin)
+# Daha sonra eklediğiniz LLM ile mevcut adayları puanlamak için
 prestar rescore --unscored-only
-
-# İnteraktif Bubble Tea TUI ekranını açın
-prestar
 ```
 
 ## CLI Komutları

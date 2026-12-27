@@ -205,7 +205,7 @@ func (m InitWizardModel) defaultProviderCursor() int {
 func providerWizardLabel(p string) string {
 	switch p {
 	case "none":
-		return "none — LLM'siz Hızlı Başlangıç (0 API anahtarı · katı filtre + ★/gün ivme)"
+		return "signals — Deterministik filtreler ve yıldız ivmesi (API anahtarı gerekmez)"
 	case "gemini":
 		return "gemini — Google AI Studio (500 RPD ücretsiz kota, önerilen)"
 	case "groq":
