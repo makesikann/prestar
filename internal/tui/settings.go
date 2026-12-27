@@ -14,23 +14,23 @@ import (
 )
 
 const (
-	settingsTabLLM = iota
-	settingsTabKeys
-	settingsTabRadars
+	settingsTabRadars = iota
 	settingsTabDefaults
+	settingsTabKeys
+	settingsTabLLM
 	settingsTabCount
 )
 
 func settingsTabTitle(idx int) string {
 	switch idx {
-	case settingsTabLLM:
-		return "1. LLM & FALLBACK"
-	case settingsTabKeys:
-		return i18n.T("2. API KEYS", "2. API ANAHTARLARI")
 	case settingsTabRadars:
-		return i18n.T("3. RADAR PROFILES", "3. RADAR PROFİLLERİ")
+		return i18n.T("1. RADAR PROFILES", "1. RADAR PROFİLLERİ")
 	case settingsTabDefaults:
-		return i18n.T("4. FILTERS & THRESHOLDS", "4. FİLTRE & BARAJLAR")
+		return i18n.T("2. FILTERS & THRESHOLDS", "2. FİLTRE & BARAJLAR")
+	case settingsTabKeys:
+		return i18n.T("3. API KEYS", "3. API ANAHTARLARI")
+	case settingsTabLLM:
+		return "4. LLM & FALLBACK"
 	default:
 		return ""
 	}

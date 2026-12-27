@@ -95,7 +95,7 @@ prestar rescore --unscored-only
 
 ### TUI Settings Studio Shortcuts (`prestar config` or `c`)
 
-- `Tab` / `1-4`: Switch tab (`LLM & Fallback` · `API Keys` · `Radar Profiles` · `Filter & Thresholds`)
+- `Tab` / `1-4`: Switch tab (`Radar Profiles` · `Filters & Thresholds` · `API Keys` · `LLM & Fallback`)
 - `u` / `d` (or `[` / `]`): Move fallback providers, model chains, and API key priority order up/down
 - `f`: Fetch live available models from the selected provider's `/models` endpoint
 - `t`: Live API probe for the selected API key, model, custom URL, or GitHub token

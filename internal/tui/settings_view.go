@@ -393,7 +393,7 @@ func (m SettingsModel) renderPreviewPane(maxW, maxH int) string {
 		}
 	}
 
-	b.WriteString(tuiSectionHead.Render(i18n.T("Live 3D Fallback Matrix & API Status", "Canlı 3D Fallback Matrisi & API Durumu")) + "\n")
+	b.WriteString(tuiSectionHead.Render(i18n.T("Active Chain & API Status", "Aktif Zincir & API Durumu")) + "\n")
 	if m.configPath != "" {
 		b.WriteString(tuiDim.Render(truncateRunes(m.configPath, maxW)) + "\n")
 	}
@@ -413,7 +413,7 @@ func (m SettingsModel) renderPreviewPane(maxW, maxH int) string {
 
 	chain := m.cfg.BuildFallbackChain()
 	if len(chain) == 0 {
-		b.WriteString(tuiErrStyle.Render(i18n.T("No active LLM targets! Add at least one key in '2. API KEYS'.", "Aktif LLM hedefi yok! '2. API ANAHTARLARI' sekmesinden en az bir anahtar ekleyin.")) + "\n")
+		b.WriteString(tuiErrStyle.Render(i18n.T("No active LLM targets! Add at least one key in '3. API KEYS'.", "Aktif LLM hedefi yok! '3. API ANAHTARLARI' sekmesinden en az bir anahtar ekleyin.")) + "\n")
 		return b.String()
 	}
 

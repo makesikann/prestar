@@ -150,12 +150,14 @@ func TestSettingsModelTabsAndAutoSave(t *testing.T) {
 	cfg := config.DefaultConfig()
 	sm := NewSettingsModel(cfgPath, cfg, false)
 
-	// Tab 0 rows: 0=test_chain_btn, 1=primary_provider, 2=language, 3=batch_size
+	// Switch to tab 4 (LLM & Fallback): rows 0=test_chain_btn, 1=primary_provider, 2=language, 3=batch_size
+	next, _ := sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'4'}})
+	sm = next.(SettingsModel)
 	for range 3 {
-		next, _ := sm.Update(tea.KeyMsg{Type: tea.KeyDown})
+		next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyDown})
 		sm = next.(SettingsModel)
 	}
-	next, _ := sm.Update(tea.KeyMsg{Type: tea.KeyRight})
+	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRight})
 	sm = next.(SettingsModel)
 
 	loaded, _, exists, err := config.Load(cfgPath)
@@ -184,12 +186,14 @@ func TestSettingsModelPriorityReorderingAndProbe(t *testing.T) {
 	_, _ = cfg.AddAPIKey("gemini", "gem-second-2222")
 
 	sm := NewSettingsModel(cfgPath, cfg, false)
+	next, _ := sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'4'}}) // LLM & Fallback
+	sm = next.(SettingsModel)
 
 	// 1) Reorder fallback_providers: focus groq (#2 visible fallback) and press 'u' to move it above gemini (#1)
 	sm.focusRowMatch(func(r settingsRow) bool {
 		return r.id == "fb_provider" && r.provider == "groq"
 	})
-	next, _ := sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
 	sm = next.(SettingsModel)
 
 	visFB := sm.Config().VisibleFallbackProviders()
@@ -220,8 +224,8 @@ func TestSettingsModelPriorityReorderingAndProbe(t *testing.T) {
 		t.Fatalf("expected gemini-3.5-flash-lite restored to #1 after 'd', got %q", got)
 	}
 
-	// 3) Switch to Tab 2 (API Keys) and reorder stored Gemini keys with 'u' and 'd' (verifying 'd' moves down, NOT deletes!)
-	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
+	// 3) Switch to Tab 3 (API Keys) and reorder stored Gemini keys with 'u' and 'd' (verifying 'd' moves down, NOT deletes!)
+	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'3'}})
 	sm = next.(SettingsModel)
 	sm.focusRowMatch(func(r settingsRow) bool {
 		return r.id == "stored_key" && r.provider == "gemini" && r.keyIdx == 1
@@ -591,7 +595,7 @@ func TestSettingsModelConfirmProbesAndStarsValidation(t *testing.T) {
 	sm.keyProbeStatuses["gemini#1"] = llm.ProbeResult{OK: true}
 
 	// O-4: Deleting a key requires pressing delete/x TWICE.
-	next, _ := sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
+	next, _ := sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'3'}}) // API Keys
 	sm = next.(SettingsModel)
 	sm.focusRowMatch(func(r settingsRow) bool { return r.id == "stored_key" && r.provider == "gemini" && r.keyIdx == 0 })
 	next, _ = sm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
